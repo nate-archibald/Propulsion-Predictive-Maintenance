@@ -39,6 +39,9 @@ WEIBULL_PN_SCOPE = [
     # Air Turbine Starter: Honeywell P/N + GE P/N (user-confirmed 2026-12-03).
     {"component": "ATS", "pn": "3505953-6", "nha_pn_like": "CF34-8E5%"},
     {"component": "ATS", "pn": "4120T06P10", "nha_pn_like": "CF34-8E5%"},
+    # Ignition Exciter: GE P/N + vendor P/N (user-confirmed 2026-12-03).
+    {"component": "EXCITER", "pn": "9238M66P11", "nha_pn_like": "CF34-8E5%"},
+    {"component": "EXCITER", "pn": "10-631045-3", "nha_pn_like": "CF34-8E5%"},
 ]
 
 # Teardown confirm_code -> event. Codes not listed (BENCHCK, OTHER, EXCHANGE,
@@ -92,8 +95,9 @@ _FAILURE_FINDING_RX = ("fail|worn|ruptur|unable to calibrate|erod|stripped|damag
 _FAILURE_REMOVAL_REASON_RX = ("flow loss|loss of|leak|puddle|seiz|fail|inop|fluctuat"
                               "|high oil consumption|vibrat|smoke")
 _ENGINEERING_DIRECTED_RX = "precaution|seal prv r/r"
-# TRAX initial-load placeholder S/Ns: tail + side (620QXLH, 627QXRHENG) or ESN + side (902699LH).
-_PLACEHOLDER_SN_RX = "^([0-9][0-9][0-9]QX|9[0-9][0-9][0-9][0-9][0-9])(LH|RH)"
+# TRAX initial-load placeholder S/Ns: tail + side (620QXLH, 627QXRHENG, 627LHENG), ESN + side (902699LH) or
+# ESN + exciter slot (902606EX2). They carry the engine's time since new (original-fit units).
+_PLACEHOLDER_SN_RX = "^(([0-9][0-9][0-9]QX|9[0-9][0-9][0-9][0-9][0-9])(LH|RH|EX[12])|[0-9][0-9][0-9](LH|RH)ENG)"
 # Shop said "nothing wrong" (NFF code or NFF wording): failure-wording rules must not override it.
 _SHOP_SAID_NFF = (f"(coalesce(confirm_code, '') = 'NFF' OR lower(coalesce(shop_finding, '')) "
                   f"RLIKE '{_NFF_FINDING_RX}')")
@@ -150,8 +154,8 @@ EVENT_RULES = [
      "basis": "last removal of an S/N not in ERP inventory - presumed sent out and exchanged",
      "decided": "2026-12-02",
      "note": "S/N absent from ERP = likely sent for repair and exchanged. Earlier removals of the same S/N "
-             "use the normal rules. Not applied to placeholder S/Ns (tail+side e.g. 620QXLH, or ESN+side "
-             "e.g. 902699LH) - they are never in inventory by definition (2026-12-03)."},
+             "use the normal rules. Not applied to placeholder S/Ns (tail+side e.g. 620QXLH, ESN+side "
+             "e.g. 902699LH, ESN+exciter slot e.g. 902606EX2) - never in inventory by definition (2026-12-03)."},
     {"id": "R15_UNABLE_TO_DUPLICATE",
      "when": f"teardown_matched AND confirm_event IS NULL AND lower(coalesce(shop_finding, '')) "
              f"RLIKE '{_NFF_FINDING_RX}' AND coalesce(next_shop_action, '') NOT IN ('REPAIR', 'OVERHAUL')",
@@ -176,6 +180,13 @@ EVENT_RULES = [
      "when": "NOT teardown_matched AND post_removal_path = 'ISSUED_NO_RO'",
      "event": "S", "status": "FINAL", "basis": "returned to service from stock without a repair order",
      "decided": "2026-12-01", "note": "Engineering signed it off serviceable (e.g. RTS U/S -> INSPTEST -> ISSUED)."},
+    {"id": "R31_REMOVED_WITH_ENGINE_NO_FAILURE",
+     "when": "row_type = 'REMOVAL' AND removed_with_engine AND NOT teardown_matched AND NOT has_ro "
+             "AND next_shop_action IS NULL",
+     "event": "S", "status": "FINAL", "basis": "came off with its engine - no RO, no part-specific failure",
+     "decided": "2026-12-03",
+     "note": "Engine removal ended the life, not the part. Failure text (R07), ECMP/precaution (R02/R04) and "
+             "shop evidence (R05/R40) rank higher. reason_category on these rows describes the engine."},
     {"id": "R50_OPEN_UNSCHED", "when": "NOT teardown_matched AND next_shop_action IS NULL",
      "event": "F", "status": "PROVISIONAL", "basis": "unscheduled removal, shop result pending",
      "decided": "2026-12-01", "note": "Sent out and not back yet: F until the shop result says otherwise."},
