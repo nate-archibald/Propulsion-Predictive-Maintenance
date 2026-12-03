@@ -79,6 +79,11 @@ NO_TEARDOWN_REASON_EVENT_MAP = {
 # Set False to trust reason_category as entered.
 NON_ENGINE_SCHEDULED_IS_UNSCHEDULED = True
 
+# SWITCH (decided 2026-12-03, default ON): exchange units entered at 100,000 hrs (TSO >= 99,999,
+# age_certainty = UNKNOWN_100K) have no real age. When True they stay in the table but
+# weibull_include = false. Set False to feed them to the fit as-is.
+EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True
+
 # ---------------------------------------------------------------------------
 # F/S RULES - ordered, first match wins. Rows matching no rule get event NULL +
 # needs_review. Each row records the rule id that classified it (event_rule).
@@ -302,9 +307,11 @@ DATA_DECISIONS = [
      "note": "Leads were serialized in TRAX ~May 2025; placeholder ages start at the TRAX load date. "
              f"Gap tolerance {_AGE_GAP_TOL_HRS} hrs, compared on the unit's original engine only. "
              "Understated age = conservative soft time. UNVERIFIED = placeholder with no engine time to compare."},
-    {"id": "TSO_100000_UNKNOWN_AGE", "applies_to": "all", "decided": None, "status": "OPEN",
-     "options": "keep | exclude from Weibull | replace with estimate", "choice": "tagged age_certainty = UNKNOWN_100K",
-     "note": "Exchange units entered at 100,000 hrs carry TSO >= 99,999 - not a real age."},
+    {"id": "TSO_100000_UNKNOWN_AGE", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "keep | exclude from Weibull | replace with estimate",
+     "choice": f"exclude from Weibull (switch EXCLUDE_UNKNOWN_100K_FROM_WEIBULL={EXCLUDE_UNKNOWN_100K_FROM_WEIBULL})",
+     "note": "Exchange units entered at 100,000 hrs carry TSO >= 99,999 - not a real age. "
+             "Rows kept and tagged age_certainty = UNKNOWN_100K; see 8_WEIBULL_INCLUDE."},
     {"id": "IGNITION_LEAD_COLOUR_SPLIT", "applies_to": "IGNITION LEADS", "decided": "2026-12-03",
      "status": "DECIDED", "options": "one component | one per colour", "choice": "one component per colour",
      "note": "Black and gray leads share the placeholder S/N (ESN+S); one timeline per colour keeps them apart."},
@@ -941,9 +948,12 @@ SELECT
   -- S removals followed by a reinstall with TSO carried forward (engine-level
   -- removals, robberies, access) are not life ends - the same life is counted later.
   NOT (row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET')
+    AND NOT ({excl_100k} AND age_certainty = 'UNKNOWN_100K')
     AS weibull_include,
   CASE WHEN row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET'
-       THEN 'reinstalled with TSO carried forward - not a life end' END AS weibull_exclude_reason,
+       THEN 'reinstalled with TSO carried forward - not a life end'
+       WHEN {excl_100k} AND age_certainty = 'UNKNOWN_100K'
+       THEN 'TSO >= 99,999 exchange placeholder - age unknown' END AS weibull_exclude_reason,
   size(dq_arr) > 0 AS dq_flag,
   transform(dq_arr, x -> x.c) AS dq_flags,
   array_join(transform(dq_arr, x -> concat(x.c, ': ', coalesce(x.n, ''))), '; ') AS dq_notes,
@@ -977,6 +987,7 @@ FROM final
         gold=gold_ns, silver=silver_ns, bronze=bronze_ns,
         reset_tol=_RESET_TOL_HRS, live_tol=_LIVE_TSO_TOL_HRS, cyc_tol=_CYC_TOL,
         placeholder_rx=_PLACEHOLDER_SN_RX, age_tol=_AGE_GAP_TOL_HRS,
+        excl_100k="true" if EXCLUDE_UNKNOWN_100K_FROM_WEIBULL else "false",
         **rules_sql,
     )
 
@@ -1028,6 +1039,11 @@ def build_rules_table_sql(gold_ns):
     rows.append(("8_WEIBULL_INCLUDE", 1, "EXCLUDE_REINSTALLED_S", "weibull_include column",
                  "row_type = 'REMOVAL' AND event = 'S' AND next_shop_action = 'NO_TIME_RESET'", "excluded", None,
                  "2026-12-01", "Reinstalled with TSO carried forward is not a life end; the life is counted later."))
+    rows.append(("8_WEIBULL_INCLUDE", 2, "EXCLUDE_UNKNOWN_100K", "weibull_include column",
+                 "age_certainty = 'UNKNOWN_100K' (tso_hours >= 99999)",
+                 "excluded" if EXCLUDE_UNKNOWN_100K_FROM_WEIBULL else "included (switch off)", None,
+                 "2026-12-03", f"Switch EXCLUDE_UNKNOWN_100K_FROM_WEIBULL={EXCLUDE_UNKNOWN_100K_FROM_WEIBULL}. "
+                 "Exchange units at 100,000 hrs have no real age."))
     for i, d in enumerate(DATA_DECISIONS, 1):
         rows.append(("9_DATA_DECISION", i, d["id"], d["applies_to"], "options: " + d["options"], d["choice"],
                      d["status"], d["decided"], d["note"]))
