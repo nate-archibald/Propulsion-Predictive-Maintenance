@@ -59,6 +59,10 @@ WEIBULL_PN_SCOPE = [
     # Oil impending bypass switch = "SENSOR OIL FILTER BYPASS". Alternate 4060T64P03 has no TRAX history.
     # (3122428-03 "SWITCH, OIL FILTER IMPENDING BYPASS" is the Q400 part - not in scope.)
     {"component": "OIL BYPASS SWITCH", "pn": "4060T64P04", "nha_pn_like": "CF34-8E5%"},
+    # Operability Bleed Valve: current config only (user-confirmed 2026-12-03). Older dash numbers
+    # 5080046-101/-102 (GE 4123T71P04/P05) are the same S/Ns before a shop mod - not in scope.
+    {"component": "OBV", "pn": "5080046-103", "nha_pn_like": "CF34-8E5%"},
+    {"component": "OBV", "pn": "4123T71P06", "nha_pn_like": "CF34-8E5%"},
 ]
 
 # Teardown confirm_code -> event. Codes not listed (BENCHCK, OTHER, EXCHANGE,
