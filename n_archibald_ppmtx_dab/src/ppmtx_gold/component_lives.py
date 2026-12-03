@@ -59,8 +59,12 @@ WEIBULL_PN_SCOPE = [
     # Oil impending bypass switch = "SENSOR OIL FILTER BYPASS". Alternate 4060T64P03 has no TRAX history.
     # (3122428-03 "SWITCH, OIL FILTER IMPENDING BYPASS" is the Q400 part - not in scope.)
     {"component": "OIL BYPASS SWITCH", "pn": "4060T64P04", "nha_pn_like": "CF34-8E5%"},
-    # Operability Bleed Valve: current config only (user-confirmed 2026-12-03). Older dash numbers
-    # 5080046-101/-102 (GE 4123T71P04/P05) are the same S/Ns before a shop mod - not in scope.
+    # Operability Bleed Valve: all dash numbers = one population (user-confirmed 2026-12-03). -101/-102
+    # (GE P04/P05) are mostly the same S/Ns before the shop mod to -103 (GE P06); pn column keeps them filterable.
+    {"component": "OBV", "pn": "5080046-101", "nha_pn_like": "CF34-8E5%"},
+    {"component": "OBV", "pn": "4123T71P04", "nha_pn_like": "CF34-8E5%"},
+    {"component": "OBV", "pn": "5080046-102", "nha_pn_like": "CF34-8E5%"},
+    {"component": "OBV", "pn": "4123T71P05", "nha_pn_like": "CF34-8E5%"},
     {"component": "OBV", "pn": "5080046-103", "nha_pn_like": "CF34-8E5%"},
     {"component": "OBV", "pn": "4123T71P06", "nha_pn_like": "CF34-8E5%"},
 ]
@@ -340,9 +344,10 @@ DATA_DECISIONS = [
      "options": "TSO/CSO | TSN/CSN | TSR/CSR", "choice": "TSO/CSO",
      "note": "Overhaul (TSO reset) starts a new life; a repair (TSR reset) does not."},
     {"id": "PN_POPULATIONS", "applies_to": "all", "decided": "2026-11-30", "status": "DECIDED",
-     "options": "merge P/Ns | keep pn column", "choice": "keep pn column; vendor + GE P/Ns chained per S/N",
-     "note": "Fuel Pump -7 / -9 are separate populations (split on pn). GE/vendor alternates of the same unit "
-             "share one timeline. Ignition Leads black+gray = one population (population column)."},
+     "options": "merge P/Ns | keep pn column", "choice": "one population per component; pn column kept for filtering",
+     "note": "Fuel Pump -7 / -9 merged into one population (user 2026-12-03; was split on pn) - 52 pumps were "
+             "modded -7 -> -9 on the same S/N. GE/vendor alternates of the same unit share one timeline. "
+             "Ignition Leads black+gray = one population (population column)."},
     {"id": "PN_LIST_PER_COMPONENT", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "-", "choice": "WEIBULL_PN_SCOPE",
      "note": "P/Ns confirmed by user per component. ATS '350593-6' was read as 3505953-6 (typo assumed)."},
