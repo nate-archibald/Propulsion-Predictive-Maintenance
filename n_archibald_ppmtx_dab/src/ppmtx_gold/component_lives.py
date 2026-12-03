@@ -54,6 +54,8 @@ WEIBULL_PN_SCOPE = [
     # period are kept (`keep_blank_nha_removals`), FOM re-parenting cleanups are in EXCLUDED_RECORDS.
     {"component": "OIL TANK LEVEL INDICATOR", "pn": "4121T65P02", "nha_pn_like": "CF34-8E5%",
      "keep_blank_nha_removals": True},
+    # T2 sensor: airframe-mounted (no NHA) - no engine filter. Alternate R-7721-5-0003 has no TRAX history.
+    {"component": "T2 SENSOR", "pn": "4119T30P07", "nha_pn_like": None},
 ]
 
 # Teardown confirm_code -> event. Codes not listed (BENCHCK, OTHER, EXCHANGE,
