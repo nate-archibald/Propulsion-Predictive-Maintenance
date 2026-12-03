@@ -1684,6 +1684,37 @@ def merge_part_live_times():
 
 # COMMAND ----------
 
+def merge_component_lives():
+    """Rebuild qx_ppmtx_gold_component_lives (Weibull lives: one row per removal + per installed unit).
+
+    SQL, P/N scope and the editable F/S mappings live in component_lives.py (same folder).
+    Depends on part_live_tso, part_live_times and fact_inventory_control.
+    """
+    import sys
+    sys.path.insert(0, os.getcwd())
+    import component_lives
+
+    target_table = get_gold_table(component_lives.TARGET_TABLE)
+    print(f"Rebuilding: {target_table}")
+    try:
+        spark.sql(component_lives.build_create_sql(
+            f"{catalog}.{schema}",
+            f"{silver_catalog}.{silver_schema}",
+            f"{bronze_catalog}.{bronze_schema}",
+        ))
+        count = spark.table(target_table).count()
+        print(f"  OK component_lives: {count} rows")
+        spark.sql(component_lives.build_rules_table_sql(f"{catalog}.{schema}"))
+        print(f"  OK component_lives rules: {get_gold_table(component_lives.RULES_TABLE)}")
+        return count
+    except Exception as e:
+        print(f"  ERROR merge_component_lives: {type(e).__name__}: {e}")
+        import traceback
+        traceback.print_exc()
+        return 0
+
+# COMMAND ----------
+
 def merge_fact_order():
     """Merge fact_order from Silver order_detail."""
     source_table = get_silver_table("qx_ppmtx_order_detail")
@@ -1978,6 +2009,7 @@ results["engine_live_times"] = merge_engine_live_times()
 results["engine_tshsi"] = merge_engine_tshsi()
 results["part_live_tso"] = merge_part_live_tso()
 results["part_live_times"] = merge_part_live_times()
+results["component_lives"] = merge_component_lives()
 results["fact_order"] = merge_fact_order()
 results["fact_teardown"] = merge_fact_teardown()
 results["fact_engineering_order"] = merge_fact_engineering_order()
