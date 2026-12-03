@@ -176,6 +176,15 @@ EVENT_RULES = [
      "note": "Special case: TIME + removal says the test failed, or NFF + the shop's own finding says it "
              "failed. F until the shop report is read (batch with the teardown tool). NFF + only the "
              "line's text saying 'failed' stays the normal NFF (S)."},
+    {"id": "R11_OVERHAUL_AFTER_TIME_NFF",
+     "when": "row_type = 'REMOVAL' AND teardown_matched AND NOT removed_with_engine "
+             "AND next_shop_action = 'OVERHAUL' AND confirm_code IN ('TIME', 'NFF')",
+     "event": "F", "status": "FINAL",
+     "basis": "part-only removal overhauled by the shop although coded TIME/NFF",
+     "decided": "2026-12-03",
+     "note": "TIME codes proved unreliable (ECMP removals coded TIME) and most parts have no hard limit. "
+             "An overhaul after a removal that was not an engine change = F. Overhauls of units that came "
+             "off with the engine stay S (engine shop visit / soft time)."},
     {"id": "R10_TEARDOWN_CODE", "when": "teardown_matched AND confirm_event IS NOT NULL",
      "event": "@confirm", "status": "FINAL", "basis": "teardown confirm_code",
      "decided": "2026-12-01", "note": "Uses CONFIRM_CODE_EVENT_MAP (CONFIRMD/EXCHANGE=F; TIME/O-HAUL/NFF/MOD=S)."},
@@ -263,6 +272,10 @@ TDR_VERIFY_RULES = [
      "note": "TIME code with no findings text - cannot tell if it failed."},
     {"id": "NFF_EQUIVALENT", "when": "row_type = 'REMOVAL' AND event_seen <> event",
      "note": "S in event, F in event_seen - confirm the shop really found nothing."},
+    {"id": "ECMP_IN_WORK_ORDER",
+     "when": "row_type = 'REMOVAL' AND event = 'S' AND upper(coalesce(wo_description, '')) LIKE '%ECMP%'",
+     "note": "Work order mentions an ECMP but the removal reason doesn't - WOs bundle tasks, so check "
+             "whether the ECMP was for this part (would make it F via R02)."},
 ]
 
 TARGET_TABLE = "qx_ppmtx_gold_component_lives"
@@ -342,9 +355,10 @@ DATA_DECISIONS = [
      "choice": "extended (_FAILURE_FINDING_RX, used by R08 and R12)",
      "note": "SCV GRT40996 TIME teardown 'Stucked in closed position. Switch resistant out of spec' was S."},
     {"id": "TIME_RESET_NOT_A_TRUMP", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
-     "options": "any TSR/TSO reset = F (trump) | REPAIR = F only", "choice": "REPAIR = F only (R05)",
-     "note": "A TSR reset is already F in 100% of rows. An overhaul (TSO reset) after an engine-change or "
-             "soft-time removal is a legitimate S, so it does not trump."},
+     "options": "any TSR/TSO reset = F (trump) | REPAIR = F only | REPAIR + part-only TIME/NFF overhaul = F",
+     "choice": "REPAIR = F (R05); overhaul after a part-only TIME/NFF removal = F (R11)",
+     "note": "A TSR reset is already F in 100% of rows. Overhauls of units that came off with the engine "
+             "(engine shop visit / soft time) stay S - 55 rows on 2026-12-03."},
     {"id": "SWITCH_NON_ENGINE_SCHEDULED_IS_UNSCHEDULED", "applies_to": "all", "decided": "2026-12-03",
      "status": "DECIDED", "options": "True | False", "choice": str(NON_ENGINE_SCHEDULED_IS_UNSCHEDULED),
      "note": "When on, SCHD/INST/LIFE/SRVCABLE removals without an engine change are treated as unscheduled."},
@@ -716,7 +730,7 @@ rem AS (
     t.ac, t.nha_sn AS esn, t.nha_pn, t.position,
     t.transaction, t.transaction_item, t.wo, t.order_type, t.order_no, t.defect,
     t.reason_category, t.schedule_category, t.removal_reason,
-    upper(trim(wo.wo_category)) AS wo_category,
+    upper(trim(wo.wo_category)) AS wo_category, wo.wo_description,
     (t.order_no IS NOT NULL AND t.order_no <> 0) AS has_ro,
     (e.transaction IS NOT NULL) AS removed_with_engine,
     CAST(e.eng_tsn_hours AS DOUBLE) AS engine_tsn_hours,
@@ -833,6 +847,7 @@ ins AS (
     CAST(NULL AS STRING) AS order_type, CAST(NULL AS DECIMAL(38,6)) AS order_no, CAST(NULL AS STRING) AS defect,
     CAST(NULL AS STRING) AS reason_category, CAST(NULL AS STRING) AS schedule_category,
     CAST(NULL AS STRING) AS removal_reason, CAST(NULL AS STRING) AS wo_category,
+    CAST(NULL AS STRING) AS wo_description,
     false AS has_ro, false AS removed_with_engine, CAST(elt.live_tsn AS DOUBLE) AS engine_tsn_hours,
     false AS teardown_matched,
     CAST(NULL AS STRING) AS confirm_code, CAST(NULL AS STRING) AS shop_finding, CAST(NULL AS STRING) AS work_done,
@@ -1024,7 +1039,7 @@ SELECT
   install_date, install_transaction_type,
   ac, esn, nha_pn, position,
   transaction, transaction_item, wo, order_type, order_no, defect,
-  reason_category, schedule_category, removal_reason, wo_category,
+  reason_category, schedule_category, removal_reason, wo_category, wo_description,
   has_ro, removed_with_engine, teardown_matched, teardown_match_method, manual_time_override,
   confirm_code, shop_finding, work_done, customer_induced_damage, repair_code,
   ro_status, ro_condition, ro_fault_found, ro_received_date,
