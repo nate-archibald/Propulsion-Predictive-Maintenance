@@ -42,6 +42,13 @@ WEIBULL_PN_SCOPE = [
     # Ignition Exciter: GE P/N + vendor P/N (user-confirmed 2026-12-03).
     {"component": "EXCITER", "pn": "9238M66P11", "nha_pn_like": "CF34-8E5%"},
     {"component": "EXCITER", "pn": "10-631045-3", "nha_pn_like": "CF34-8E5%"},
+    # Ignition Leads: black + gray (and GE alternates) are ONE Weibull population, but the two leads
+    # on an engine share a placeholder S/N (ESN+S), so each colour is its own component (timeline key).
+    # `population` groups them for Weibull (user-confirmed 2026-12-03).
+    {"component": "IGNITION LEAD BLACK", "population": "IGNITION LEADS", "pn": "9048120-9", "nha_pn_like": "CF34-8E5%"},
+    {"component": "IGNITION LEAD BLACK", "population": "IGNITION LEADS", "pn": "4096T96P09", "nha_pn_like": "CF34-8E5%"},
+    {"component": "IGNITION LEAD GRAY", "population": "IGNITION LEADS", "pn": "9048120-10", "nha_pn_like": "CF34-8E5%"},
+    {"component": "IGNITION LEAD GRAY", "population": "IGNITION LEADS", "pn": "4096T96P10", "nha_pn_like": "CF34-8E5%"},
 ]
 
 # Teardown confirm_code -> event. Codes not listed (BENCHCK, OTHER, EXCHANGE,
@@ -96,8 +103,10 @@ _FAILURE_REMOVAL_REASON_RX = ("flow loss|loss of|leak|puddle|seiz|fail|inop|fluc
                               "|high oil consumption|vibrat|smoke")
 _ENGINEERING_DIRECTED_RX = "precaution|seal prv r/r"
 # TRAX initial-load placeholder S/Ns: tail + side (620QXLH, 627QXRHENG, 627LHENG), ESN + side (902699LH) or
-# ESN + exciter slot (902606EX2). They carry the engine's time since new (original-fit units).
-_PLACEHOLDER_SN_RX = "^(([0-9][0-9][0-9]QX|9[0-9][0-9][0-9][0-9][0-9])(LH|RH|EX[12])|[0-9][0-9][0-9](LH|RH)ENG)"
+# ESN + exciter slot (902606EX2), ESN + S (ignition leads, 902836S). Most carry the engine's time since
+# new; where TRAX started counting at the load date instead, age_certainty = MIN_ONLY.
+_PLACEHOLDER_SN_RX = ("^(([0-9][0-9][0-9]QX|9[0-9][0-9][0-9][0-9][0-9])(LH|RH|EX[12])|[0-9][0-9][0-9](LH|RH)ENG"
+                      "|9[0-9][0-9][0-9][0-9][0-9]S$)")
 # Shop said "nothing wrong" (NFF code or NFF wording): failure-wording rules must not override it.
 _SHOP_SAID_NFF = (f"(coalesce(confirm_code, '') = 'NFF' OR lower(coalesce(shop_finding, '')) "
                   f"RLIKE '{_NFF_FINDING_RX}')")
@@ -252,6 +261,80 @@ INSTALLED_TIME_OVERRIDES = [
 _RESET_TOL_HRS = 1
 _LIVE_TSO_TOL_HRS = 50
 _CYC_TOL = 5  # TSO-vs-TSN cycle slack (installed rows mix TRAX + airframe cycle sources)
+# Placeholder unit whose TSN is this far below its engine's TSN = TRAX started counting at the load
+# date, so the true age is unknown (age_certainty = MIN_ONLY, engine TSN = upper bound).
+_AGE_GAP_TOL_HRS = 100
+
+# ---------------------------------------------------------------------------
+# DATA DECISIONS ("forks"): choices that shape the data but are not F/S rules. Review these in the
+# total rule/decision review. status: DECIDED (user) | ASSUMED (needs confirmation) | OPEN.
+# Published to the rules table as group 9_DATA_DECISION.
+# ---------------------------------------------------------------------------
+DATA_DECISIONS = [
+    {"id": "PRIMARY_CLOCK_TSO", "applies_to": "all", "decided": "2026-11-30", "status": "DECIDED",
+     "options": "TSO/CSO | TSN/CSN | TSR/CSR", "choice": "TSO/CSO",
+     "note": "Overhaul (TSO reset) starts a new life; a repair (TSR reset) does not."},
+    {"id": "PN_POPULATIONS", "applies_to": "all", "decided": "2026-11-30", "status": "DECIDED",
+     "options": "merge P/Ns | keep pn column", "choice": "keep pn column; vendor + GE P/Ns chained per S/N",
+     "note": "Fuel Pump -7 / -9 are separate populations (split on pn). GE/vendor alternates of the same unit "
+             "share one timeline. Ignition Leads black+gray = one population (population column)."},
+    {"id": "PN_LIST_PER_COMPONENT", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "-", "choice": "WEIBULL_PN_SCOPE",
+     "note": "P/Ns confirmed by user per component. ATS '350593-6' was read as 3505953-6 (typo assumed)."},
+    {"id": "ENGINE_FILTER", "applies_to": "all", "decided": "2026-12-01", "status": "DECIDED",
+     "options": "on | off per component", "choice": "on (nha_pn LIKE 'CF34-8E5%'); off for FADEC",
+     "note": "FADEC (and T2 when added) are airframe-mounted."},
+    {"id": "SWITCH_NON_ENGINE_SCHEDULED_IS_UNSCHEDULED", "applies_to": "all", "decided": "2026-12-03",
+     "status": "DECIDED", "options": "True | False", "choice": str(NON_ENGINE_SCHEDULED_IS_UNSCHEDULED),
+     "note": "When on, SCHD/INST/LIFE/SRVCABLE removals without an engine change are treated as unscheduled."},
+    {"id": "INT_INST_IS_OBSERVATION_START", "applies_to": "all", "decided": "2026-11-30", "status": "DECIDED",
+     "options": "real install | start of observed history", "choice": "start of observed history",
+     "note": "TRAX initial load (~2017-2019). Age comes from the TRAX time controls, not the load date."},
+    {"id": "INTERCHG_AS_INSTALL", "applies_to": "all", "decided": "2026-12-03", "status": "OPEN",
+     "options": "install | ignore", "choice": "treated as a START (install) event",
+     "note": "TRAX INTERCHG transaction type - not investigated yet."},
+    {"id": "PLACEHOLDER_SN_AS_UNIT", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "drop | treat as unit", "choice": "treat as a normal unit; excluded from R03",
+     "note": "TRAX initial-load S/Ns (620QXLH, 627LHENG, 902699LH, 902606EX2, 902836S)."},
+    {"id": "PLACEHOLDER_AGE_MIN_ONLY", "applies_to": "all (Ignition Leads today)", "decided": "2026-12-03",
+     "status": "DECIDED", "options": "keep TRAX age + flag | use engine TSN | exclude placeholder lives",
+     "choice": "keep TRAX age; age_certainty = MIN_ONLY, age_upper_hours = engine TSN",
+     "note": "Leads were serialized in TRAX ~May 2025; placeholder ages start at the TRAX load date. "
+             f"Gap tolerance {_AGE_GAP_TOL_HRS} hrs, compared on the unit's original engine only. "
+             "Understated age = conservative soft time. UNVERIFIED = placeholder with no engine time to compare."},
+    {"id": "TSO_100000_UNKNOWN_AGE", "applies_to": "all", "decided": None, "status": "OPEN",
+     "options": "keep | exclude from Weibull | replace with estimate", "choice": "tagged age_certainty = UNKNOWN_100K",
+     "note": "Exchange units entered at 100,000 hrs carry TSO >= 99,999 - not a real age."},
+    {"id": "IGNITION_LEAD_COLOUR_SPLIT", "applies_to": "IGNITION LEADS", "decided": "2026-12-03",
+     "status": "DECIDED", "options": "one component | one per colour", "choice": "one component per colour",
+     "note": "Black and gray leads share the placeholder S/N (ESN+S); one timeline per colour keeps them apart."},
+    {"id": "EXCITER_SLOTS_SEPARATE_UNITS", "applies_to": "EXCITER", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "-", "choice": "2 exciters per engine = 2 units", "note": "200 installed rows is expected."},
+    {"id": "TEARDOWN_MATCH", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "order_no | S/N + date window", "choice": "order_no first, S/N date window fallback",
+     "note": "An RO created after the unit's next removal is rejected (TRAX writes later RO numbers onto "
+             "old removals)."},
+    {"id": "USE_CONFIRM_CODE", "applies_to": "all", "decided": "2026-11-30", "status": "DECIDED",
+     "options": "fault_confirm | confirm_code", "choice": "confirm_code",
+     "note": "fault_confirm is CONFIRM on nearly every row, including NFFs."},
+    {"id": "INSTALLED_AGE_SOURCE", "applies_to": "INSTALLED rows", "decided": "2026-11-30", "status": "DECIDED",
+     "options": "-", "choice": "qx_ppmtx_gold_part_live_tso; cycles = inventory TSO cycles + tail cycles flown",
+     "note": "Fallback: last TRAX TSO + tail hours flown since install."},
+    {"id": "TSN_100000_PLACEHOLDER", "applies_to": "all", "decided": "2026-12-02", "status": "DECIDED",
+     "options": "flag | ignore", "choice": "not flagged as implausible",
+     "note": "Exchange units with unknown times are entered at 100,000 hrs/cyc."},
+    {"id": "ANNEALING_IS_NOT_REPAIR", "applies_to": "FADEC", "decided": "2026-12-02", "status": "DECIDED",
+     "options": "F | S", "choice": "S", "note": "ECM annealing (SIB) with no TSR reset."},
+    {"id": "OPERATIONAL_DAMAGE_IS_F", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "F | S", "choice": "damage in operation = F; shop/transit damage = S",
+     "note": "Decided on SCV GRT61372. Applied via failure wording in R07/R12 - not its own rule."},
+    {"id": "SN_NORMALIZATION", "applies_to": "all", "decided": "2026-11-30", "status": "DECIDED",
+     "options": "-", "choice": "upper + trim; raw kept in pn_raw/sn_raw",
+     "note": "Near-duplicate S/Ns are flagged (SN_KEY_COLLISION, SN_ALPHA_PREFIX_VARIANT), never merged."},
+    {"id": "MULTI_FAILURE_LIFE_ROWS", "applies_to": "all", "decided": None, "status": "OPEN",
+     "options": "every removal | first F per life | last row per life", "choice": "undecided",
+     "note": "Which rows of a life with repairs (no TSO reset) go into the Weibull."},
+]
 
 
 def _q(v):
@@ -290,7 +373,8 @@ def build_select_sql(gold_ns, silver_ns, bronze_ns,
     rules_sql = _rules_sql(rules or EVENT_RULES)
 
     scope_vals = _values(
-        [(s["component"], s["pn"].strip().upper(), s.get("nha_pn_like", "CF34-8E5%")) for s in pn_scope])
+        [(s["component"], s.get("population") or s["component"], s["pn"].strip().upper(),
+          s.get("nha_pn_like", "CF34-8E5%")) for s in pn_scope])
     code_vals = _values([(k, v) for k, v in confirm_map.items()])
     reason_vals = _values([(k, v) for k, v in reason_map.items()])
     ovr_rows = [(o["sn"].strip().upper(), o["as_of_date"], o["hours"], o["cycles"])
@@ -302,9 +386,9 @@ def build_select_sql(gold_ns, silver_ns, bronze_ns,
 WITH
 -- ==== editable configuration (rendered from component_lives.py constants) ====
 scope AS (
-  SELECT component, pn, CAST(nha_pn_like AS STRING) AS nha_pn_like FROM VALUES
+  SELECT component, population, pn, CAST(nha_pn_like AS STRING) AS nha_pn_like FROM VALUES
     {scope_vals}
-  AS scope(component, pn, nha_pn_like)
+  AS scope(component, population, pn, nha_pn_like)
 ),
 confirm_code_map AS (
   SELECT * FROM VALUES
@@ -442,10 +526,15 @@ tl_final AS (
 
 -- ==== engine removed in the same transaction (part rode along on the engine) ====
 eng_rm AS (
-  SELECT DISTINCT e.transaction, upper(trim(e.pn)) AS eng_pn, upper(trim(e.sn)) AS eng_sn
+  SELECT e.transaction, upper(trim(e.pn)) AS eng_pn, upper(trim(e.sn)) AS eng_sn,
+         max(CASE WHEN c.control = 'TSN' THEN c.actual_hours + coalesce(c.actual_minutes, 0) / 60 END) AS eng_tsn_hours
   FROM {bronze}.qx_trax_ac_pn_transaction_history e
+  LEFT JOIN {bronze}.qx_trax_ac_pn_transaction_control c
+    ON c.pn = e.pn AND c.sn = e.sn AND c.transaction = e.transaction AND c.transaction_item = e.transaction_item
+   AND c.transaction IN (SELECT transaction FROM h WHERE kind = 'END')
   WHERE e.transaction_type = 'REMOVE'
     AND e.transaction IN (SELECT transaction FROM h WHERE kind = 'END')
+  GROUP BY 1, 2, 3
 ),
 
 -- ==== TRAX teardown findings (F/S source) ====
@@ -563,6 +652,7 @@ rem AS (
     t.reason_category, t.schedule_category, t.removal_reason,
     (t.order_no IS NOT NULL AND t.order_no <> 0) AS has_ro,
     (e.transaction IS NOT NULL) AS removed_with_engine,
+    CAST(e.eng_tsn_hours AS DOUBLE) AS engine_tsn_hours,
     (d.sn IS NOT NULL OR w.sn IS NOT NULL) AS teardown_matched,
     coalesce(d.confirm_code, w.confirm_code) AS confirm_code,
     CASE WHEN d.sn IS NOT NULL THEN d.shop_finding ELSE w.shop_finding END AS shop_finding,
@@ -675,7 +765,8 @@ ins AS (
     CAST(NULL AS STRING) AS order_type, CAST(NULL AS DECIMAL(38,6)) AS order_no, CAST(NULL AS STRING) AS defect,
     CAST(NULL AS STRING) AS reason_category, CAST(NULL AS STRING) AS schedule_category,
     CAST(NULL AS STRING) AS removal_reason,
-    false AS has_ro, false AS removed_with_engine, false AS teardown_matched,
+    false AS has_ro, false AS removed_with_engine, CAST(elt.live_tsn AS DOUBLE) AS engine_tsn_hours,
+    false AS teardown_matched,
     CAST(NULL AS STRING) AS confirm_code, CAST(NULL AS STRING) AS shop_finding, CAST(NULL AS STRING) AS work_done,
     CAST(NULL AS STRING) AS customer_induced_damage, CAST(NULL AS STRING) AS repair_code,
     CAST(NULL AS BIGINT) AS n_teardown, CAST(NULL AS INT) AS n_confirm_codes,
@@ -709,6 +800,7 @@ ins AS (
   LEFT JOIN {gold}.qx_ppmtx_gold_fact_inventory_control ic
     ON upper(trim(ic.pn)) = i.pn AND upper(trim(ic.sn)) = i.sn AND ic.control = 'TSO'
   LEFT JOIN {gold}.qx_ppmtx_gold_part_live_times plt ON plt.sn = i.sn
+  LEFT JOIN {gold}.qx_ppmtx_gold_part_live_times elt ON elt.sn = i.nha_sn AND elt.pn = i.nha_pn
 ),
 
 allrows AS (
@@ -811,14 +903,35 @@ final AS (
       CASE WHEN lag(w.life_number) OVER (PARTITION BY w.component, w.sn ORDER BY w.seq) = w.life_number
            THEN lag(w.repair_count_since_overhaul) OVER (PARTITION BY w.component, w.sn ORDER BY w.seq)
            ELSE 0 END AS repair_since_prev_row,
-    row_number() OVER (PARTITION BY w.component, w.sn, w.life_number ORDER BY w.seq DESC) = 1 AS is_final_row_in_life
-  FROM with_dq w
+    row_number() OVER (PARTITION BY w.component, w.sn, w.life_number ORDER BY w.seq DESC) = 1 AS is_final_row_in_life,
+    coalesce(p.population, w.component) AS population,
+    -- Placeholder S/N whose TRAX age is well below its engine's TSN: TRAX started counting at the
+    -- load date, so the true age is unknown (TRAX age = minimum, engine TSN = maximum).
+    CASE WHEN w.tso_hours >= 99999 THEN 'UNKNOWN_100K'
+         WHEN NOT w.sn RLIKE '{placeholder_rx}' OR w.life_number > 1 THEN 'KNOWN'
+         WHEN w.esn <=> w.first_esn AND greatest(w.tsn_hours, w.tso_hours) < w.engine_tsn_hours - {age_tol}
+              THEN 'MIN_ONLY'
+         WHEN w.esn <=> w.first_esn AND w.engine_tsn_hours IS NOT NULL THEN 'KNOWN'
+         -- no engine time on this row: inherit from other rows of the same life
+         WHEN max(CASE WHEN greatest(w.tsn_hours, w.tso_hours) < w.engine_tsn_hours - {age_tol}
+                        AND w.esn <=> w.first_esn THEN 1 END)
+              OVER (PARTITION BY w.component, w.sn, w.life_number) = 1 THEN 'MIN_ONLY'
+         WHEN max(CASE WHEN w.engine_tsn_hours IS NOT NULL AND w.esn <=> w.first_esn THEN 1 END)
+              OVER (PARTITION BY w.component, w.sn, w.life_number) = 1 THEN 'KNOWN'
+         ELSE 'UNVERIFIED' END AS age_certainty
+  FROM (SELECT x.*, first(x.esn, true) OVER (PARTITION BY x.component, x.sn ORDER BY x.seq
+                      ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS first_esn
+        FROM with_dq x) w
+  LEFT JOIN (SELECT DISTINCT component, population FROM scope) p ON p.component = w.component
 )
 
 SELECT
-  component, pn, sn, pn_raw, sn_raw,
+  component, population, pn, sn, pn_raw, sn_raw,
   row_type, event_date,
   round(tso_hours, 1) AS tso_hours, cso_cycles,
+  age_certainty,
+  CASE WHEN age_certainty = 'MIN_ONLY' THEN round(engine_tsn_hours, 1) END AS age_upper_hours,
+  round(engine_tsn_hours, 1) AS engine_tsn_hours,
   event, event_status, event_rule, event_basis,
   CASE WHEN {event_seen_when} THEN 'F' ELSE event END AS event_seen,
   {tdr_verify_expr} AS tdr_verify_reason,
@@ -863,6 +976,7 @@ FROM final
             f"CASE WHEN {v['when']} THEN {_q(v['id'])} END" for v in TDR_VERIFY_RULES) + "), '')",
         gold=gold_ns, silver=silver_ns, bronze=bronze_ns,
         reset_tol=_RESET_TOL_HRS, live_tol=_LIVE_TSO_TOL_HRS, cyc_tol=_CYC_TOL,
+        placeholder_rx=_PLACEHOLDER_SN_RX, age_tol=_AGE_GAP_TOL_HRS,
         **rules_sql,
     )
 
@@ -914,20 +1028,9 @@ def build_rules_table_sql(gold_ns):
     rows.append(("8_WEIBULL_INCLUDE", 1, "EXCLUDE_REINSTALLED_S", "weibull_include column",
                  "row_type = 'REMOVAL' AND event = 'S' AND next_shop_action = 'NO_TIME_RESET'", "excluded", None,
                  "2026-12-01", "Reinstalled with TSO carried forward is not a life end; the life is counted later."))
-    policies = [
-        ("SWITCH_NON_ENGINE_SCHEDULED_IS_UNSCHEDULED",
-         f"Value = {NON_ENGINE_SCHEDULED_IS_UNSCHEDULED}. When on, SCHD/INST/LIFE/SRVCABLE removals without an "
-         "engine change are treated as unscheduled (R30 requires removed_with_engine).", "2026-12-03"),
-        ("PRIMARY_CLOCK_TSO", "Age = TSO/CSO. Overhaul (TSO reset) starts a new life; repair (TSR reset) does not.",
-         "2026-11-30"),
-        ("TSN_100000_PLACEHOLDER", "Exchange units with unknown times are entered at 100,000 hrs/cyc - not flagged "
-         "as implausible.", "2026-12-02"),
-        ("ANNEALING_IS_NOT_REPAIR", "FADEC ECM annealing (SIB) with no TSR reset stays S.", "2026-12-02"),
-        ("ENGINE_FILTER", "Engine-mounted parts keep only rows on CF34-8E5 NHAs; FADEC/T2 are airframe-mounted.",
-         "2026-12-01"),
-    ]
-    for i, (pid, note, d) in enumerate(policies, 1):
-        rows.append(("9_POLICY", i, pid, "all", None, None, None, d, note))
+    for i, d in enumerate(DATA_DECISIONS, 1):
+        rows.append(("9_DATA_DECISION", i, d["id"], d["applies_to"], "options: " + d["options"], d["choice"],
+                     d["status"], d["decided"], d["note"]))
 
     vals = ",\n  ".join("(" + ", ".join("NULL" if v is None else (str(v) if isinstance(v, int) else _q(v))
                                          for v in r) + ")" for r in rows)

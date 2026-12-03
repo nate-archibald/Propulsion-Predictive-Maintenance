@@ -1480,10 +1480,11 @@ def merge_part_live_tso():
               WHERE sn IS NOT NULL AND ac IS NOT NULL
             ),
             last_event AS (
-              -- Only the SINGLE most-recent transaction event per SN determines
-              -- whether the part is currently on-wing (INSTALL) or off-wing (REMOVE)
+              -- Only the SINGLE most-recent transaction event per SN+PN determines
+              -- whether the part is currently on-wing (INSTALL) or off-wing (REMOVE).
+              -- PN is required: placeholder SNs (e.g. 620QXLH, 902599S) are shared across PNs.
               SELECT sn, pn, ac, kind, d,
-                ROW_NUMBER() OVER (PARTITION BY sn ORDER BY ts DESC) AS rn
+                ROW_NUMBER() OVER (PARTITION BY sn, pn ORDER BY ts DESC) AS rn
               FROM ev
             ),
             current_state AS (
@@ -1493,12 +1494,12 @@ def merge_part_live_tso():
             since_last_install AS (
               -- Airframe flight-hour delta from the most recent install to today,
               -- only for parts whose last event was an install (currently on-wing)
-              SELECT cs.sn,
+              SELECT cs.sn, cs.pn,
                 CAST(ROUND(COALESCE(MAX(f.total_ac_flight_hours) - MIN(f.total_ac_flight_hours), 0)) AS INT) AS hrs_since_install
               FROM current_state cs
               JOIN {flt} f ON f.ac = cs.ac AND f.void <> 'Y' AND f.flight_date >= cs.event_date
               WHERE cs.kind = 'START'
-              GROUP BY cs.sn
+              GROUP BY cs.sn, cs.pn
             )
             SELECT ib.pn,
                    ib.sn,
@@ -1510,8 +1511,8 @@ def merge_part_live_tso():
                    CURRENT_DATE() AS as_of_date,
                    CURRENT_TIMESTAMP() AS computed_at
             FROM inv_baseline ib
-            LEFT JOIN current_state cs ON ib.sn = cs.sn
-            LEFT JOIN since_last_install sli ON ib.sn = sli.sn
+            LEFT JOIN current_state cs ON ib.sn = cs.sn AND ib.pn = cs.pn
+            LEFT JOIN since_last_install sli ON ib.sn = sli.sn AND ib.pn = sli.pn
         """)
 
         count = spark.table(target_table).count()
