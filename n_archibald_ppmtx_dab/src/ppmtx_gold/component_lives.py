@@ -113,7 +113,7 @@ EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True
 # Shared text patterns (lower-case regex) used by several rules below.
 _NFF_FINDING_RX = "unable to duplicate|no fault found|could not verify|unable to verify|could not duplicate"
 _FAILURE_FINDING_RX = ("fail|worn|ruptur|unable to calibrate|erod|stripped|damag|leak|crack|faulty"
-                       "|seiz|flats|missing|loss")
+                       "|seiz|flats|missing|loss|stuck|stucked|out of spec|out of tol|did not operate")
 _FAILURE_REMOVAL_REASON_RX = ("flow loss|loss of|leak|puddle|seiz|fail|inop|fluctuat"
                               "|high oil consumption|vibrat|smoke")
 _ENGINEERING_DIRECTED_RX = "precaution|seal prv r/r"
@@ -337,6 +337,10 @@ DATA_DECISIONS = [
      "choice": "keep real ones (scope key keep_blank_nha_removals); FOM cleanups in EXCLUDED_RECORDS",
      "note": "Oct 2022-Mar 2023 the indicator was on the airframe record; 5 real removals "
              "(GFUE0348, GFUE0414, GFUE0418, EEDE4153, EEDE4539) would otherwise be lost."},
+    {"id": "FAILURE_WORDING_EXTENDED", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "original list | + stuck / out of spec / out of tol / did not operate",
+     "choice": "extended (_FAILURE_FINDING_RX, used by R08 and R12)",
+     "note": "SCV GRT40996 TIME teardown 'Stucked in closed position. Switch resistant out of spec' was S."},
     {"id": "TIME_RESET_NOT_A_TRUMP", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "any TSR/TSO reset = F (trump) | REPAIR = F only", "choice": "REPAIR = F only (R05)",
      "note": "A TSR reset is already F in 100% of rows. An overhaul (TSO reset) after an engine-change or "
