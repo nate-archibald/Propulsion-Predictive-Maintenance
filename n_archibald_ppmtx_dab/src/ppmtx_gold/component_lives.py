@@ -33,6 +33,9 @@ WEIBULL_PN_SCOPE = [
     {"component": "FMU", "pn": "4120T01P02", "nha_pn_like": "CF34-8E5%"},
     {"component": "SEAL PRV", "pn": "421645-2", "nha_pn_like": "CF34-8E5%"},
     {"component": "SEAL PRV", "pn": "4123T61P03", "nha_pn_like": "CF34-8E5%"},
+    # Starter Control Valve: GE P/N + Honeywell vendor P/N (same S/Ns move between them).
+    {"component": "SCV", "pn": "4120T05P04", "nha_pn_like": "CF34-8E5%"},
+    {"component": "SCV", "pn": "3291339-4", "nha_pn_like": "CF34-8E5%"},
 ]
 
 # Teardown confirm_code -> event. Codes not listed (BENCHCK, OTHER, EXCHANGE,
@@ -86,6 +89,8 @@ _FAILURE_FINDING_RX = ("fail|worn|ruptur|unable to calibrate|erod|stripped|damag
 _FAILURE_REMOVAL_REASON_RX = ("flow loss|loss of|leak|puddle|seiz|fail|inop|fluctuat"
                               "|high oil consumption|vibrat|smoke")
 _ENGINEERING_DIRECTED_RX = "precaution|seal prv r/r"
+# TRAX initial-load placeholder S/Ns made of tail + side (e.g. 620QXLH, 627QXRHENG).
+_PLACEHOLDER_SN_RX = "^[0-9][0-9][0-9]QX(LH|RH)"
 # Shop said "nothing wrong" (NFF code or NFF wording): failure-wording rules must not override it.
 _SHOP_SAID_NFF = (f"(coalesce(confirm_code, '') = 'NFF' OR lower(coalesce(shop_finding, '')) "
                   f"RLIKE '{_NFF_FINDING_RX}')")
@@ -129,13 +134,21 @@ EVENT_RULES = [
     {"id": "R10_TEARDOWN_CODE", "when": "teardown_matched AND confirm_event IS NOT NULL",
      "event": "@confirm", "status": "FINAL", "basis": "teardown confirm_code",
      "decided": "2026-12-01", "note": "Uses CONFIRM_CODE_EVENT_MAP (CONFIRMD/EXCHANGE=F; TIME/O-HAUL/NFF/MOD=S)."},
+    {"id": "R12_UNMAPPED_CODE_FAILURE_FINDING",
+     "when": f"teardown_matched AND confirm_event IS NULL AND lower(coalesce(shop_finding, '')) "
+             f"RLIKE '{_FAILURE_FINDING_RX}' AND NOT {_SHOP_SAID_NFF}",
+     "event": "F", "status": "FINAL",
+     "basis": "teardown code blank/UNKNOWN/OTHER but shop finding shows failure/wear/damage",
+     "decided": "2026-12-03",
+     "note": "SCV shop repairs 'with time continued' (no TSR reset), so R05 misses them; the finding text decides."},
     {"id": "R03_NOT_IN_INVENTORY_EXCHANGED",
-     "when": "row_type = 'REMOVAL' AND sn_not_in_inventory AND is_last_removal",
+     "when": f"row_type = 'REMOVAL' AND sn_not_in_inventory AND is_last_removal AND NOT sn RLIKE '{_PLACEHOLDER_SN_RX}'",
      "event": "F", "status": "PROVISIONAL",
      "basis": "last removal of an S/N not in ERP inventory - presumed sent out and exchanged",
      "decided": "2026-12-02",
      "note": "S/N absent from ERP = likely sent for repair and exchanged. Earlier removals of the same S/N "
-             "use the normal rules."},
+             "use the normal rules. Not applied to placeholder S/Ns (tail+side, e.g. 620QXLH) - they are "
+             "never in inventory by definition (2026-12-03)."},
     {"id": "R15_UNABLE_TO_DUPLICATE",
      "when": f"teardown_matched AND confirm_event IS NULL AND lower(coalesce(shop_finding, '')) "
              f"RLIKE '{_NFF_FINDING_RX}' AND coalesce(next_shop_action, '') NOT IN ('REPAIR', 'OVERHAUL')",
@@ -407,7 +420,9 @@ tl_final AS (
     lead(pn)                 OVER (PARTITION BY component, sn ORDER BY seq) AS next_pn,
     lead(nha_sn)             OVER (PARTITION BY component, sn ORDER BY seq) AS next_esn,
     lead(tso_reset_detected) OVER (PARTITION BY component, sn ORDER BY seq) AS next_tso_reset,
-    lead(repair_detected)    OVER (PARTITION BY component, sn ORDER BY seq) AS next_repair
+    lead(repair_detected)    OVER (PARTITION BY component, sn ORDER BY seq) AS next_repair,
+    min(CASE WHEN kind = 'END' THEN transaction_date END)
+      OVER (PARTITION BY component, sn ORDER BY seq ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS next_end_date
   FROM tl_life2
 ),
 
@@ -452,7 +467,8 @@ td_win AS (
 ro AS (
   SELECT o.order_number, upper(trim(o.sn)) AS sn, o.status AS ro_status,
          o.condition AS ro_condition, o.fault_found AS ro_fault_found,
-         CAST(o.last_date_received AS DATE) AS ro_received_date
+         CAST(o.last_date_received AS DATE) AS ro_received_date,
+         CAST(o.created_date AS DATE) AS ro_created_date
   FROM {silver}.qx_ppmtx_order_detail o
   WHERE o.order_type = 'RO' AND upper(trim(o.sn)) IN (SELECT sn FROM h WHERE kind = 'END')
   QUALIFY row_number() OVER (PARTITION BY o.order_number, upper(trim(o.sn))
@@ -574,12 +590,15 @@ rem AS (
   FROM tl_final t
   LEFT JOIN eng_rm e
     ON e.transaction = t.transaction AND e.eng_pn = upper(trim(t.nha_pn)) AND e.eng_sn = upper(trim(t.nha_sn))
+  -- An RO opened after the unit's NEXT removal belongs to a later life (TRAX RO number written
+  -- onto an old removal record), so its teardown can't describe this removal.
+  LEFT JOIN ro ON t.order_type = 'RO' AND ro.order_number = t.order_no AND ro.sn = t.sn
   LEFT JOIN td d
     ON d.rn = 1 AND d.order_number = t.order_no AND d.order_type = t.order_type AND d.sn = t.sn
+       AND coalesce(ro.ro_created_date, DATE'1900-01-01') <= coalesce(CAST(t.next_end_date AS DATE), DATE'2999-12-31')
   LEFT JOIN td_win w
     ON d.sn IS NULL AND w.component = t.component AND w.sn = t.sn
        AND w.transaction = t.transaction AND w.transaction_item = t.transaction_item
-  LEFT JOIN ro ON t.order_type = 'RO' AND ro.order_number = t.order_no AND ro.sn = t.sn
   LEFT JOIN inv_ev iv
     ON iv.component = t.component AND iv.sn = t.sn
        AND iv.transaction = t.transaction AND iv.transaction_item = t.transaction_item
