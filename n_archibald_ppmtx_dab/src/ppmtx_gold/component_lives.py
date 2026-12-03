@@ -49,6 +49,11 @@ WEIBULL_PN_SCOPE = [
     {"component": "IGNITION LEAD BLACK", "population": "IGNITION LEADS", "pn": "4096T96P09", "nha_pn_like": "CF34-8E5%"},
     {"component": "IGNITION LEAD GRAY", "population": "IGNITION LEADS", "pn": "9048120-10", "nha_pn_like": "CF34-8E5%"},
     {"component": "IGNITION LEAD GRAY", "population": "IGNITION LEADS", "pn": "4096T96P10", "nha_pn_like": "CF34-8E5%"},
+    # Oil Tank Level Indicator: alternate R-7910-1-0000 has no TRAX history (user-confirmed 2026-12-03).
+    # Before Mar 2023 the indicator sat on the airframe record (blank NHA); real removals from that
+    # period are kept (`keep_blank_nha_removals`), FOM re-parenting cleanups are in EXCLUDED_RECORDS.
+    {"component": "OIL TANK LEVEL INDICATOR", "pn": "4121T65P02", "nha_pn_like": "CF34-8E5%",
+     "keep_blank_nha_removals": True},
 ]
 
 # Teardown confirm_code -> event. Codes not listed (BENCHCK, OTHER, EXCHANGE,
@@ -110,7 +115,7 @@ _ENGINEERING_DIRECTED_RX = "precaution|seal prv r/r"
 # TRAX initial-load placeholder S/Ns: tail + side (620QXLH, 627QXRHENG, 627LHENG), ESN + side (902699LH) or
 # ESN + exciter slot (902606EX2), ESN + S (ignition leads, 902836S). Most carry the engine's time since
 # new; where TRAX started counting at the load date instead, age_certainty = MIN_ONLY.
-_PLACEHOLDER_SN_RX = ("^(([0-9][0-9][0-9]QX|9[0-9][0-9][0-9][0-9][0-9])(LH|RH|EX[12])|[0-9][0-9][0-9](LH|RH)ENG"
+_PLACEHOLDER_SN_RX = ("^(([0-9][0-9][0-9](QX|MK)|9[0-9][0-9][0-9][0-9][0-9])(LH|RH|EX[12])|[0-9][0-9][0-9](LH|RH)ENG"
                       "|9[0-9][0-9][0-9][0-9][0-9]S$)")
 # Shop said "nothing wrong" (NFF code or NFF wording): failure-wording rules must not override it.
 _SHOP_SAID_NFF = (f"(coalesce(confirm_code, '') = 'NFF' OR lower(coalesce(shop_finding, '')) "
@@ -249,6 +254,13 @@ EXCLUDED_RECORDS = [
     {"id": "SWAP_LMDAG949_2023_05_06",
      "when": "upper(trim(h.sn)) = 'LMDAG949' AND h.transaction_type = 'REMOVE' AND h.transaction = 414774",
      "decided": "2026-12-01", "note": "FADEC LMDAG949 swapped L/R on 622QX - not a life end."},
+    # Oct 2022-Mar 2023: oil tank level indicators moved from the airframe record onto the
+    # engine assembly ("Part should be installed on engine assy") - records re-parenting only.
+    {"id": "REPARENT_FOM_4121T65P02",
+     "when": "upper(trim(h.pn)) = '4121T65P02' AND h.transaction_type = 'REMOVE' "
+             "AND coalesce(trim(h.nha_pn), '') = '' AND upper(trim(h.reason_category)) = 'FOM'",
+     "decided": "2026-12-03",
+     "note": "Oil Tank Level Indicator: 65 FOM removals moving records onto the engine assy - not real removals."},
 ]
 
 # ---------------------------------------------------------------------------
@@ -289,6 +301,11 @@ DATA_DECISIONS = [
     {"id": "ENGINE_FILTER", "applies_to": "all", "decided": "2026-12-01", "status": "DECIDED",
      "options": "on | off per component", "choice": "on (nha_pn LIKE 'CF34-8E5%'); off for FADEC",
      "note": "FADEC (and T2 when added) are airframe-mounted."},
+    {"id": "BLANK_NHA_REMOVALS_KEPT", "applies_to": "OIL TANK LEVEL INDICATOR", "decided": "2026-12-03",
+     "status": "DECIDED", "options": "drop all blank-NHA removals | keep real ones, drop FOM cleanups",
+     "choice": "keep real ones (scope key keep_blank_nha_removals); FOM cleanups in EXCLUDED_RECORDS",
+     "note": "Oct 2022-Mar 2023 the indicator was on the airframe record; 5 real removals "
+             "(GFUE0348, GFUE0414, GFUE0418, EEDE4153, EEDE4539) would otherwise be lost."},
     {"id": "SWITCH_NON_ENGINE_SCHEDULED_IS_UNSCHEDULED", "applies_to": "all", "decided": "2026-12-03",
      "status": "DECIDED", "options": "True | False", "choice": str(NON_ENGINE_SCHEDULED_IS_UNSCHEDULED),
      "note": "When on, SCHD/INST/LIFE/SRVCABLE removals without an engine change are treated as unscheduled."},
@@ -388,6 +405,9 @@ def build_select_sql(gold_ns, silver_ns, bronze_ns,
                 for o in INSTALLED_TIME_OVERRIDES] or [("", "1900-01-01", 0, 0)]
     ovr_vals = _values(ovr_rows)
     excluded_filter = "\n    ".join(f"AND NOT ({e['when']})" for e in EXCLUDED_RECORDS)
+    blank_nha_comps = sorted({s["component"] for s in pn_scope if s.get("keep_blank_nha_removals")})
+    blank_nha_ok = ("OR (coalesce(trim(t.nha_pn), '') = '' AND t.component IN ("
+                    + ", ".join(_q(c) for c in blank_nha_comps) + "))") if blank_nha_comps else ""
 
     sql = """
 WITH
@@ -715,7 +735,7 @@ rem AS (
        AND iv.transaction = t.transaction AND iv.transaction_item = t.transaction_item
   LEFT JOIN confirm_code_map cm ON cm.confirm_code = coalesce(d.confirm_code, w.confirm_code)
   LEFT JOIN reason_map rm ON rm.reason_category = upper(trim(t.reason_category))
-  WHERE t.kind = 'END' AND (t.nha_pn_like IS NULL OR t.nha_pn LIKE t.nha_pn_like)
+  WHERE t.kind = 'END' AND (t.nha_pn_like IS NULL OR t.nha_pn LIKE t.nha_pn_like {blank_nha_ok})
 ),
 
 -- ==== INSTALLED rows (current location from pn_inventory_detail) ====
@@ -988,6 +1008,7 @@ FROM final
         reset_tol=_RESET_TOL_HRS, live_tol=_LIVE_TSO_TOL_HRS, cyc_tol=_CYC_TOL,
         placeholder_rx=_PLACEHOLDER_SN_RX, age_tol=_AGE_GAP_TOL_HRS,
         excl_100k="true" if EXCLUDE_UNKNOWN_100K_FROM_WEIBULL else "false",
+        blank_nha_ok=blank_nha_ok,
         **rules_sql,
     )
 
