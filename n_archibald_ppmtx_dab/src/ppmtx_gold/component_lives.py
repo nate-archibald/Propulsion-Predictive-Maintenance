@@ -56,6 +56,9 @@ WEIBULL_PN_SCOPE = [
      "keep_blank_nha_removals": True},
     # T2 sensor: airframe-mounted (no NHA) - no engine filter. Alternate R-7721-5-0003 has no TRAX history.
     {"component": "T2 SENSOR", "pn": "4119T30P07", "nha_pn_like": None},
+    # Oil impending bypass switch = "SENSOR OIL FILTER BYPASS". Alternate 4060T64P03 has no TRAX history.
+    # (3122428-03 "SWITCH, OIL FILTER IMPENDING BYPASS" is the Q400 part - not in scope.)
+    {"component": "OIL BYPASS SWITCH", "pn": "4060T64P04", "nha_pn_like": "CF34-8E5%"},
 ]
 
 # Teardown confirm_code -> event. Codes not listed (BENCHCK, OTHER, EXCHANGE,
@@ -105,7 +108,7 @@ EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True
 #   ro_condition, ro_fault_found, removal_reason, shop_finding, work_done,
 #   post_removal_path (inventory history between removal and next TRAX event:
 #   SENT_TO_SHOP | ISSUED_NO_RO | SCRAPPED | NULL), post_removal_issue_condition,
-#   sn_not_in_inventory.
+#   sn_not_in_inventory, wo_category (qx_trax_wo.wo_category, e.g. C1 CHECK / ENGINE / ELINE).
 # ---------------------------------------------------------------------------
 # Shared text patterns (lower-case regex) used by several rules below.
 _NFF_FINDING_RX = "unable to duplicate|no fault found|could not verify|unable to verify|could not duplicate"
@@ -114,6 +117,10 @@ _FAILURE_FINDING_RX = ("fail|worn|ruptur|unable to calibrate|erod|stripped|damag
 _FAILURE_REMOVAL_REASON_RX = ("flow loss|loss of|leak|puddle|seiz|fail|inop|fluctuat"
                               "|high oil consumption|vibrat|smoke")
 _ENGINEERING_DIRECTED_RX = "precaution|seal prv r/r"
+# Wording for a functional test the unit did not pass (line or shop).
+_FAILED_TEST_RX = "fail[a-z]* (functional|function|func|ops|test)|did not (operate|pass)|test fail"
+# Scheduled functional-test removal (done at the C-check / heavy check).
+_FUNC_TEST_DUE_RX = "(functional|function|func) (test|check) due|due (functional|function|func) (test|check)"
 # TRAX initial-load placeholder S/Ns: tail + side (620QXLH, 627QXRHENG, 627LHENG), ESN + side (902699LH) or
 # ESN + exciter slot (902606EX2), ESN + S (ignition leads, 902836S). Most carry the engine's time since
 # new; where TRAX started counting at the load date instead, age_certainty = MIN_ONLY.
@@ -159,6 +166,16 @@ EVENT_RULES = [
      "event": "F", "status": "FINAL", "basis": "teardown code TIME but shop finding shows failure/wear/failed test",
      "decided": "2026-12-02",
      "note": "TIME is a shop code, not proof of a normal life (most parts have no hard limit)."},
+    {"id": "R09_FAILED_TEST_VS_SHOP_CODE",
+     "when": f"teardown_matched AND ((confirm_code = 'TIME' AND lower(coalesce(removal_reason, '')) "
+             f"RLIKE '{_FAILED_TEST_RX}') OR (confirm_code = 'NFF' AND lower(coalesce(shop_finding, '')) "
+             f"RLIKE '{_FAILED_TEST_RX}'))",
+     "event": "F", "status": "PROVISIONAL",
+     "basis": "unit failed a functional test but the shop coded it TIME/NFF - conflicting records",
+     "decided": "2026-12-03",
+     "note": "Special case: TIME + removal says the test failed, or NFF + the shop's own finding says it "
+             "failed. F until the shop report is read (batch with the teardown tool). NFF + only the "
+             "line's text saying 'failed' stays the normal NFF (S)."},
     {"id": "R10_TEARDOWN_CODE", "when": "teardown_matched AND confirm_event IS NOT NULL",
      "event": "@confirm", "status": "FINAL", "basis": "teardown confirm_code",
      "decided": "2026-12-01", "note": "Uses CONFIRM_CODE_EVENT_MAP (CONFIRMD/EXCHANGE=F; TIME/O-HAUL/NFF/MOD=S)."},
@@ -169,6 +186,18 @@ EVENT_RULES = [
      "basis": "teardown code blank/UNKNOWN/OTHER but shop finding shows failure/wear/damage",
      "decided": "2026-12-03",
      "note": "SCV shop repairs 'with time continued' (no TSR reset), so R05 misses them; the finding text decides."},
+    {"id": "R13_HEAVY_CHECK_FUNCTIONAL_TEST",
+     "when": "row_type = 'REMOVAL' AND NOT removed_with_engine AND "
+             f"(lower(coalesce(removal_reason, '')) RLIKE '{_FUNC_TEST_DUE_RX}' OR "
+             "(coalesce(wo_category, '') RLIKE '^C[0-9]* CHECK' AND trim(coalesce(removal_reason, '')) = '')) "
+             f"AND NOT lower(coalesce(removal_reason, '')) RLIKE '{_FAILED_TEST_RX}'",
+     "event": "S", "status": "FINAL",
+     "basis": "scheduled removal at heavy (C) check / functional test due - no failure recorded",
+     "decided": "2026-12-03",
+     "note": "Oil bypass sensor is removed for a functional test at the C-check (user-confirmed). Applies to "
+             "'functional test/check due' text, or a C-check WO (qx_trax_wo.wo_category) with a blank reason - "
+             "a described defect found at a C-check (e.g. 'exciter box swelled') is NOT scheduled. Failure "
+             "evidence (R05/R07/R08/R09/R10/R12) ranks higher."},
     {"id": "R03_NOT_IN_INVENTORY_EXCHANGED",
      "when": f"row_type = 'REMOVAL' AND sn_not_in_inventory AND is_last_removal AND NOT sn RLIKE '{_PLACEHOLDER_SN_RX}'",
      "event": "F", "status": "PROVISIONAL",
@@ -308,6 +337,10 @@ DATA_DECISIONS = [
      "choice": "keep real ones (scope key keep_blank_nha_removals); FOM cleanups in EXCLUDED_RECORDS",
      "note": "Oct 2022-Mar 2023 the indicator was on the airframe record; 5 real removals "
              "(GFUE0348, GFUE0414, GFUE0418, EEDE4153, EEDE4539) would otherwise be lost."},
+    {"id": "TIME_RESET_NOT_A_TRUMP", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "any TSR/TSO reset = F (trump) | REPAIR = F only", "choice": "REPAIR = F only (R05)",
+     "note": "A TSR reset is already F in 100% of rows. An overhaul (TSO reset) after an engine-change or "
+             "soft-time removal is a legitimate S, so it does not trump."},
     {"id": "SWITCH_NON_ENGINE_SCHEDULED_IS_UNSCHEDULED", "applies_to": "all", "decided": "2026-12-03",
      "status": "DECIDED", "options": "True | False", "choice": str(NON_ENGINE_SCHEDULED_IS_UNSCHEDULED),
      "note": "When on, SCHD/INST/LIFE/SRVCABLE removals without an engine change are treated as unscheduled."},
@@ -679,6 +712,7 @@ rem AS (
     t.ac, t.nha_sn AS esn, t.nha_pn, t.position,
     t.transaction, t.transaction_item, t.wo, t.order_type, t.order_no, t.defect,
     t.reason_category, t.schedule_category, t.removal_reason,
+    upper(trim(wo.wo_category)) AS wo_category,
     (t.order_no IS NOT NULL AND t.order_no <> 0) AS has_ro,
     (e.transaction IS NOT NULL) AS removed_with_engine,
     CAST(e.eng_tsn_hours AS DOUBLE) AS engine_tsn_hours,
@@ -721,6 +755,7 @@ rem AS (
     CAST(NULL AS DOUBLE)  AS tso_hours_recon,
     t.seq
   FROM tl_final t
+  LEFT JOIN {bronze}.qx_trax_wo wo ON wo.wo = t.wo
   LEFT JOIN eng_rm e
     ON e.transaction = t.transaction AND e.eng_pn = upper(trim(t.nha_pn)) AND e.eng_sn = upper(trim(t.nha_sn))
   -- An RO opened after the unit's NEXT removal belongs to a later life (TRAX RO number written
@@ -793,7 +828,7 @@ ins AS (
     le.transaction, le.transaction_item, CAST(NULL AS DECIMAL(38,6)) AS wo,
     CAST(NULL AS STRING) AS order_type, CAST(NULL AS DECIMAL(38,6)) AS order_no, CAST(NULL AS STRING) AS defect,
     CAST(NULL AS STRING) AS reason_category, CAST(NULL AS STRING) AS schedule_category,
-    CAST(NULL AS STRING) AS removal_reason,
+    CAST(NULL AS STRING) AS removal_reason, CAST(NULL AS STRING) AS wo_category,
     false AS has_ro, false AS removed_with_engine, CAST(elt.live_tsn AS DOUBLE) AS engine_tsn_hours,
     false AS teardown_matched,
     CAST(NULL AS STRING) AS confirm_code, CAST(NULL AS STRING) AS shop_finding, CAST(NULL AS STRING) AS work_done,
@@ -985,7 +1020,7 @@ SELECT
   install_date, install_transaction_type,
   ac, esn, nha_pn, position,
   transaction, transaction_item, wo, order_type, order_no, defect,
-  reason_category, schedule_category, removal_reason,
+  reason_category, schedule_category, removal_reason, wo_category,
   has_ro, removed_with_engine, teardown_matched, teardown_match_method, manual_time_override,
   confirm_code, shop_finding, work_done, customer_induced_damage, repair_code,
   ro_status, ro_condition, ro_fault_found, ro_received_date,
