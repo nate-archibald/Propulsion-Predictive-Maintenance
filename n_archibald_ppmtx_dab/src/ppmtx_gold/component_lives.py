@@ -36,6 +36,9 @@ WEIBULL_PN_SCOPE = [
     # Starter Control Valve: GE P/N + Honeywell vendor P/N (same S/Ns move between them).
     {"component": "SCV", "pn": "4120T05P04", "nha_pn_like": "CF34-8E5%"},
     {"component": "SCV", "pn": "3291339-4", "nha_pn_like": "CF34-8E5%"},
+    # Air Turbine Starter: Honeywell P/N + GE P/N (user-confirmed 2026-12-03).
+    {"component": "ATS", "pn": "3505953-6", "nha_pn_like": "CF34-8E5%"},
+    {"component": "ATS", "pn": "4120T06P10", "nha_pn_like": "CF34-8E5%"},
 ]
 
 # Teardown confirm_code -> event. Codes not listed (BENCHCK, OTHER, EXCHANGE,
@@ -89,8 +92,8 @@ _FAILURE_FINDING_RX = ("fail|worn|ruptur|unable to calibrate|erod|stripped|damag
 _FAILURE_REMOVAL_REASON_RX = ("flow loss|loss of|leak|puddle|seiz|fail|inop|fluctuat"
                               "|high oil consumption|vibrat|smoke")
 _ENGINEERING_DIRECTED_RX = "precaution|seal prv r/r"
-# TRAX initial-load placeholder S/Ns made of tail + side (e.g. 620QXLH, 627QXRHENG).
-_PLACEHOLDER_SN_RX = "^[0-9][0-9][0-9]QX(LH|RH)"
+# TRAX initial-load placeholder S/Ns: tail + side (620QXLH, 627QXRHENG) or ESN + side (902699LH).
+_PLACEHOLDER_SN_RX = "^([0-9][0-9][0-9]QX|9[0-9][0-9][0-9][0-9][0-9])(LH|RH)"
 # Shop said "nothing wrong" (NFF code or NFF wording): failure-wording rules must not override it.
 _SHOP_SAID_NFF = (f"(coalesce(confirm_code, '') = 'NFF' OR lower(coalesce(shop_finding, '')) "
                   f"RLIKE '{_NFF_FINDING_RX}')")
@@ -147,8 +150,8 @@ EVENT_RULES = [
      "basis": "last removal of an S/N not in ERP inventory - presumed sent out and exchanged",
      "decided": "2026-12-02",
      "note": "S/N absent from ERP = likely sent for repair and exchanged. Earlier removals of the same S/N "
-             "use the normal rules. Not applied to placeholder S/Ns (tail+side, e.g. 620QXLH) - they are "
-             "never in inventory by definition (2026-12-03)."},
+             "use the normal rules. Not applied to placeholder S/Ns (tail+side e.g. 620QXLH, or ESN+side "
+             "e.g. 902699LH) - they are never in inventory by definition (2026-12-03)."},
     {"id": "R15_UNABLE_TO_DUPLICATE",
      "when": f"teardown_matched AND confirm_event IS NULL AND lower(coalesce(shop_finding, '')) "
              f"RLIKE '{_NFF_FINDING_RX}' AND coalesce(next_shop_action, '') NOT IN ('REPAIR', 'OVERHAUL')",
