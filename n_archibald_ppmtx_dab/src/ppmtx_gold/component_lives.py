@@ -424,8 +424,10 @@ DATA_DECISIONS = [
     {"id": "MULTI_FAILURE_LIFE_ROWS", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "every removal | first F per life | last row per life",
      "choice": "first F per life feeds the TSO fit; repeat F after a repair -> separate TSR repair-quality view",
-     "note": "A quick re-failure after repair is likely a shop-quality issue, not wear-out. "
-             "NOT YET APPLIED: weibull_include still counts every removal (31 lives / 41 extra F on 2026-12-03)."},
+     "note": "A quick re-failure after repair is likely a shop-quality issue, not wear-out; the soft time is "
+             "for units in their original life. APPLIED 2026-12-04: one row per life in weibull_include "
+             "(AFTER_FIRST_F_IN_LIFE / BEFORE_FIRST_F_IN_LIFE). Lives repaired before TRAX history are "
+             "flagged PRIOR_REPAIR_IN_LIFE - kept in, fit with and without."},
     {"id": "FIT_CLOCK_HOURS_AND_CYCLES", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "hours | cycles | both", "choice": "fit both; soft time unit defaults to cycles for "
      "starting-system parts (ATS, SCV, EXCITER, IGNITION LEADS), hours for the rest",
@@ -1031,9 +1033,19 @@ final AS (
          WHEN max(CASE WHEN w.engine_tsn_hours IS NOT NULL AND w.esn <=> w.first_esn THEN 1 END)
               OVER (PARTITION BY w.component, w.sn, w.life_number) = 1 THEN 'KNOWN'
          ELSE 'UNVERIFIED' END AS age_certainty
-  FROM (SELECT x.*, first(x.esn, true) OVER (PARTITION BY x.component, x.sn ORDER BY x.seq
-                      ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS first_esn
-        FROM with_dq x) w
+  FROM (SELECT y.* EXCEPT (dq_arr),
+               concat(y.dq_arr, filter(array(named_struct('c', 'PRIOR_REPAIR_IN_LIFE', 'hit', y.prior_repair_in_life,
+                 'n', 'first record of life 1 already shows TSR < TSO with no repair seen in TRAX - repaired before TRAX history, so the first visible F may be a repeat failure')), x -> x.hit)) AS dq_arr
+        FROM (SELECT x.*, first(x.esn, true) OVER (PARTITION BY x.component, x.sn ORDER BY x.seq
+                      ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS first_esn,
+                     -- one row per life feeds the fit: the first F ends the life (MULTI_FAILURE_LIFE_ROWS)
+                     min(CASE WHEN x.row_type = 'REMOVAL' AND x.event = 'F' THEN x.seq END)
+                       OVER (PARTITION BY x.component, x.sn, x.life_number) AS first_f_seq,
+                     coalesce(first(x.life_number = 1 AND x.repair_count_since_overhaul = 0 AND x.tso_hours < 99999
+                                    AND x.tsr_hours < x.tso_hours - {reset_tol})
+                       OVER (PARTITION BY x.component, x.sn, x.life_number ORDER BY x.seq
+                             ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING), false) AS prior_repair_in_life
+              FROM with_dq x) y) w
   LEFT JOIN (SELECT DISTINCT component, population FROM scope) p ON p.component = w.component
 )
 
@@ -1052,13 +1064,19 @@ SELECT
   -- Recommended Weibull filter: a suspension only counts where the age stops.
   -- S removals followed by a reinstall with TSO carried forward (engine-level
   -- removals, robberies, access) are not life ends - the same life is counted later.
+  -- A life that failed is represented only by its first F (repeat failures -> TSR repair-quality view).
   NOT (row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET')
     AND NOT ({excl_100k} AND age_certainty = 'UNKNOWN_100K')
+    AND NOT coalesce(seq <> first_f_seq, false)
     AS weibull_include,
   CASE WHEN row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET'
        THEN 'reinstalled with TSO carried forward - not a life end'
        WHEN {excl_100k} AND age_certainty = 'UNKNOWN_100K'
-       THEN 'TSO >= 99,999 exchange placeholder - age unknown' END AS weibull_exclude_reason,
+       THEN 'TSO >= 99,999 exchange placeholder - age unknown'
+       WHEN seq > first_f_seq
+       THEN 'AFTER_FIRST_F_IN_LIFE: life already ended at its first failure'
+       WHEN seq < first_f_seq
+       THEN 'BEFORE_FIRST_F_IN_LIFE: same life ends later at its first failure' END AS weibull_exclude_reason,
   size(dq_arr) > 0 AS dq_flag,
   transform(dq_arr, x -> x.c) AS dq_flags,
   array_join(transform(dq_arr, x -> concat(x.c, ': ', coalesce(x.n, ''))), '; ') AS dq_notes,
@@ -1150,6 +1168,10 @@ def build_rules_table_sql(gold_ns):
                  "excluded" if EXCLUDE_UNKNOWN_100K_FROM_WEIBULL else "included (switch off)", None,
                  "2026-12-03", f"Switch EXCLUDE_UNKNOWN_100K_FROM_WEIBULL={EXCLUDE_UNKNOWN_100K_FROM_WEIBULL}. "
                  "Exchange units at 100,000 hrs have no real age."))
+    rows.append(("8_WEIBULL_INCLUDE", 3, "ONE_ROW_PER_LIFE_FIRST_F", "weibull_include column",
+                 "life has a REMOVAL with event = 'F' AND this row is not that first F", "excluded", None,
+                 "2026-12-04", "A life (overhaul to overhaul) ends at its first failure. Later rows "
+                 "(AFTER_FIRST_F_IN_LIFE) and earlier S rows (BEFORE_FIRST_F_IN_LIFE) would count the life twice."))
     for i, d in enumerate(DATA_DECISIONS, 1):
         rows.append(("9_DATA_DECISION", i, d["id"], d["applies_to"], "options: " + d["options"], d["choice"],
                      d["status"], d["decided"], d["note"]))
