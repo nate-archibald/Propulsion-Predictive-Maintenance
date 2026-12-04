@@ -1,0 +1,385 @@
+# Data Decisions Affecting the Weibull Fit
+
+**CF34-8E5 / E175 soft-life (Weibull) project — what the data means, what was decided, and what was left out of the fit**
+
+| | |
+|---|---|
+| **Data as of** | 2026-12-04 (table `qx_ppmtx_gold_component_lives`, rebuilt after commit `c4e0411`) |
+| **Decision source** | `DATA_DECISIONS`, `EXCLUDED_RECORDS`, `WEIBULL_PN_SCOPE` and switches in `n_archibald_ppmtx_dab/src/ppmtx_gold/component_lives.py`; Copilot chat sessions of 2026-11-30 → 2026-12-04 |
+| **Decided by** | Nathan Archibald (QX reliability engineering), unless marked *assumed* (proposed by Copilot, not yet confirmed) |
+| **Companion document** | `01_FS_Rules_in_Priority_Order.md` (how each removal becomes F or S) |
+| **Kept in sync** | Hand-written. Ask Copilot to "refresh the soft life project docs" after a change. |
+
+**Contents**
+- Part A — Definitions
+- Part B — Decisions
+- Part C — What was removed from the fit and why
+- Part D — Items that need your input
+
+---
+
+## Part A — Definitions
+
+### The unit and its history
+
+| Term | Meaning | Example |
+|---|---|---|
+| **Component** | One part type tracked as its own timeline, keyed by component + S/N. Holds every interchangeable P/N of that part (vendor P/N, GE P/N, dash-number mods). | FUEL PUMP = 829500-7, 829500-9, 4120T04P07, 4120T04P09. |
+| **Population** | The group fed to one Weibull fit. Usually the same as the component. The exception is the ignition leads: black and gray are two components (they share a placeholder S/N) but one population. | IGNITION LEADS = IGNITION LEAD BLACK + IGNITION LEAD GRAY. |
+| **Removal** | One TRAX REMOVE transaction of a unit from an aircraft or engine. One row in the lives table (`row_type = REMOVAL`). | Fuel Pump ATC57501 removed 2024-03-19. |
+| **Installed unit** | A unit on an aircraft today. One row per unit (`row_type = INSTALLED`), aged as of today. | Fuel Pump ATC55200, installed, TSO 20,277 h. |
+| **Overhaul** | Shop work that resets **TSO** to 0. It starts a **new life**. | ATC57483: overhauled after its 2023-02-19 failure; its next removal (2024-08-28) is at TSO 1,725 h. |
+| **Repair** | Shop work that resets **TSR** (time since repair) but **not** TSO. The unit is fixed and the same life continues. | SCV GRT42270 (2020-08-06): repaired, TSO kept counting. |
+| **Life** | Overhaul to overhaul (or observation start to overhaul) for one S/N. Numbered `life_number` 1, 2, 3… Only the time up to the **first failure** in a life counts toward the soft time (see decision B2). | ATC57483 life 1 ends at its 2023 failure; life 2 starts after that overhaul. |
+| **Placeholder S/N** | A made-up S/N from the TRAX initial load: tail + side (620QXLH), tail + side + ENG (627LHENG), ESN + side (902699LH), ESN + exciter slot (902606EX2) or ESN + S (ignition leads, 902836S). Never in inventory. | ATS 902699LH. |
+| **Observation start (TRAX load)** | The `INT/INST` transaction when the unit was loaded into TRAX (~2017–2019). It is **not** a real install: we start watching there, and the age comes from the TRAX time counters. | Most units on the original fleet. |
+| **INTERCHG** | A left/right position swap of two units on the same tail. Not a removal; the life continues. | 647QX 2020-08-06: GRT42268 ↔ GRT42270. |
+| **SOS / robbery / troubleshooting swap** | A unit taken off and put back (same or another tail) with TSO carried forward and no shop work. Not a life end. | Fuel Pump ATC57621 on 2023-09-27. |
+
+### Clocks (ages)
+
+| Term | Meaning | Example |
+|---|---|---|
+| **TSO / CSO** | Time (hours) / cycles **since overhaul**. **The primary clock**: the age at which each life ends. | ATC57501 failed at TSO 13,981 h. |
+| **TSN / CSN** | Time / cycles **since new**. Never resets. Used only for checks (TSO can never exceed TSN). | |
+| **TSR / CSR** | Time / cycles **since repair**. Resets at a repair. Used to detect repairs and repeat failures. | OTLI ABP0159E: TSO 2,779 h but TSR 957 h, so it was repaired inside this life. |
+| **Soft-time clock** | The unit the soft time is set in. Both hours and cycles are fitted. The soft time defaults to **cycles** for starting-system parts (ATS, SCV, Exciter, Ignition Leads) and **hours** for the rest (decision B20). | |
+
+### Outcomes
+
+| Term | Meaning | Example |
+|---|---|---|
+| **Failure (F)** | The removal ended the life because the unit was faulty, was condemned by engineering (ECMP / precautionary), or needed shop repair. | ATC57501: "Gears seized inside bearings". |
+| **Suspension (S)** | The observation ended without a failure: still installed, removed with the engine, NFF, etc. The unit survived **at least** this long. | SCV 627LHENG removed with its engine at TSO 14,446 h. |
+| **Provisional F** | F assumed until the shop report is read (`event_status = PROVISIONAL`), e.g. sent out and not back, or the records conflict. Queued for the shop-report check. | ATS 902701LH, unscheduled removal 2021, nothing since. |
+| **event vs event_seen** | `event` is the main F/S used for the soft time. `event_seen` additionally counts NFF / "unable to duplicate" removals as F (the fault was **seen** in service), for a second, "removal rate" view. | FADEC LMDAG909: event S, event_seen F. |
+| **Teardown confirm code** | The shop's verdict in TRAX: CONFIRMD, EXCHANGE, TIME, O/HAUL, NFF, MOD, or blank / UNKNOWN / OTHER. TIME proved unreliable. | |
+| **ECMP** | Engine condition monitoring programme action: a removal directed by engineering because of poor performance. Counted as F. | SCV GRT26788. |
+
+### Age certainty (`age_certainty`)
+
+| Value | Meaning | In the fit? |
+|---|---|---|
+| **KNOWN** | The TRAX age is trusted. | Yes |
+| **MIN_ONLY** | Placeholder unit whose TRAX clock started at the load date, so the true age is **at least** the TRAX age and at most the engine's TSN (`age_upper_hours`). All MIN_ONLY rows today are S. | Yes, as a suspension at the minimum age (conservative). |
+| **UNVERIFIED** | Placeholder unit with no engine time to compare against, so we cannot tell if the age is complete. Mostly F. | Yes, but always fitted **with and without** (decision B21). |
+| **UNKNOWN_100K** | Exchange unit entered at 100,000 h (TSO ≥ 99,999): a placeholder, not a real age. Example: SCV GRTS3854 at TSO 102,788 h. | **No** (switch `EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True`). |
+
+### Statistics
+
+| Term | Meaning | Example |
+|---|---|---|
+| **Right-censoring** | A suspension tells the fit "survived to at least age t". Ignoring suspensions would make parts look much less reliable than they are. | Every installed unit is right-censored at its current TSO. |
+| **Weibull beta (β), shape** | β < 1: early-life failures (infant mortality). β ≈ 1: random failures (a soft time does **not** help). β > 1: wear-out (a soft time **can** help). | |
+| **Weibull eta (η), scale** | The characteristic life: the age by which 63.2 % of units are expected to have failed. | |
+| **B10 life** | The age by which 10 % of units are expected to have failed. A common starting point for a soft time. | |
+| **Soft time** | A recommended (not mandatory) removal age, used to decide whether a unit that is off-wing anyway should be overhauled before reinstall. It assumes the unit is in its **original life with no failures so far**. | Fuel Pump existing soft time: 20,000 h. |
+| **weibull_include** | Column in the lives table: `true` = this row feeds the fit. `weibull_exclude_reason` says why a row is out. | |
+| **Engine filter (NHA)** | Only removals whose next-higher assembly is a CF34-8E5 engine are used. Airframe-mounted parts (FADEC, T2) have no engine filter. | |
+
+---
+
+## Part B — Decisions
+
+Status key: **Decided** = confirmed by you. **Applied** = decided and live in the table. **Assumed** = proposed by Copilot, never explicitly confirmed. **To-do** = decided, work not done yet. ⚠ = reasoning not found in the code or chat; please supply it (Part D).
+
+### B1 — The life clock is TSO/CSO (time since overhaul)
+
+| | |
+|---|---|
+| **Question** | Which age should the fit use: since new, since overhaul, or since repair? |
+| **Options** | TSN/CSN · **TSO/CSO** · TSR/CSR |
+| **Chosen** | TSO/CSO. An overhaul starts a new life; a repair does not. |
+| **Why** | A soft time is a "time since overhaul" decision: should this unit be overhauled now? Overhaul restores it to "as new" condition; a repair fixes one fault only. |
+| **Decided** | 2026-11-30 · **Applied** |
+| **Effect** | No rows removed. Defines how every age in the table is measured. |
+
+### B2 — One row per life: only the first failure counts
+
+| | |
+|---|---|
+| **Question** | When a life has several failures (fail → repair → reinstall → fail again, with no overhaul), which rows feed the fit? |
+| **Options** | (A) every removal · **(B) the first F per life** · (C) the last row per life · (D) redefine "life" as install-to-removal |
+| **Chosen** | **(B).** Each life feeds exactly one row: its **first F**, or, if it never failed, its last row (removal or still installed). Later rows → `AFTER_FIRST_F_IN_LIFE`; earlier non-failure rows of a life that later fails → `BEFORE_FIRST_F_IN_LIFE`. |
+| **Why** | The soft time is for units in their original life with no prior failures, which is the case for most units considered for removal. After the first failure, the remaining life measures repair quality, not wear-out. A quick repeat failure is most likely a shop issue. Counting repeats would add many short lives and drag the soft time down. Repeat failures stay in the table for a separate TSR "repair quality" view. |
+| **Decided** | Option chosen 2026-12-03; applied 2026-12-04 (commit `c4e0411`) · **Applied** |
+| **Effect** | **158 rows** left out — FADEC 29, OBV 35, SCV 31, OTLI 21, Fuel Pump 15, Seal PRV 8, ATS 7, FMU 7, OBS 2, T2 2, Exciter 1, Leads 0. Of those, **41 are repeat failures** (OTLI 13, OBV 12, SCV 9, FADEC 3, Fuel Pump 3, Seal PRV 1); the rest are S rows after a first F. Failures: 406 in the table → 361 in the fit (the other 4 are 100K-age failures, B13). |
+
+### B3 — Units repaired before TRAX history began (`PRIOR_REPAIR_IN_LIFE`)
+
+| | |
+|---|---|
+| **Question** | Some units arrive in TRAX already repaired (TSR < TSO on the very first record), so their "original life" may already include an unseen failure. Keep them? |
+| **Options** | **Keep + flag** · exclude |
+| **Chosen** | Keep them in the fit, flag them, and fit **with and without** them. |
+| **Why** | We cannot see the earlier failure, so we don't know whether it would have ended the life. Excluding would also drop good data. |
+| **Decided** | 2026-12-04 · **Applied** (flag); the with/without fit is **to-do** |
+| **Effect** | 0 removed. 17 included rows flagged: Exciter UNLAE327, UNLEY075 · FMU WYGC2433 · Fuel Pump ATC55200 · OBV PFBCCN68 · OTLI ABP0136E, ABP0159E (F), ABP0177E, ABP0184E (F), ABP0201E (F), ABP0256E, EEDE0565 · SCV GRT26675 (F), GRT29245, GRT29390 (F) · T2 AUTD3869, AUTD5678. |
+
+### B4 — Populations: which P/Ns are grouped
+
+| | |
+|---|---|
+| **Question** | Should dash numbers, mods and vendor/GE alternates be fitted separately or together? |
+| **Options** | Split by P/N · **one population per component, P/N kept as a column** |
+| **Chosen** | One population per component:<br>• Fuel Pump -7 and -9 merged (52 pumps were modded -7 → -9 on the same S/N).<br>• OBV -101/-102/-103 (+ GE P04/P05/P06) are one population.<br>• GE and vendor alternates share one timeline.<br>• Ignition lead black + gray = one population (two components, because they share the placeholder S/N ESN+S).<br>• The two exciters per engine (EX1/EX2) are separate units. |
+| **Why** | A mod on the same S/N does not start a new population. Splitting would leave too few failures per fit. |
+| **Decided** | 2026-11-30 → 2026-12-03 (Fuel Pump merge and OBV grouping 2026-12-03) · **Applied** |
+| **Effect** | 0 removed. |
+
+### B5 — P/N scope (which P/Ns are in)
+
+| | |
+|---|---|
+| **Question** | Which TRAX P/Ns belong to each of the 12 components? |
+| **Chosen** | The list in `WEIBULL_PN_SCOPE` (31 P/Ns), confirmed by you per component. ATS P/N is 3505953-6 ("350593-6" was a typo). |
+| **Left out on purpose** | • **Q400 look-alikes** (next-higher assembly 3121627-01): oil bypass switch 3122428-03 (956 removals) and FMU 819800-x (719 removals).<br>• **Alternates with no TRAX history** (0 records): R-7910-1-0000 (OTLI), R-7721-5-0003 (T2), 4060T64P03 (OBS), 4123T61P01 / 421645 / 4126T95P06 (Seal PRV), 4120T00P50 / 111E9320G51 (FADEC). |
+| **Decided** | 2026-12-01 → 2026-12-03 · **Decided** |
+| **Effect** | Those P/Ns never enter the table. The alternates remove 0 rows; the Q400 parts remove 1,675 removals that are not E175 data. |
+
+### B6 — Engine filter (only CF34-8E5 removals)
+
+| | |
+|---|---|
+| **Question** | Removals of in-scope P/Ns can be recorded against other assemblies or the airframe. Which count? |
+| **Chosen** | Only removals whose next-higher assembly is a CF34-8E5 engine (`nha_pn LIKE 'CF34-8E5%'`). **No filter** for FADEC and T2 (airframe-mounted). **OTLI** also keeps removals with a blank assembly (B7). |
+| **Why** | Keeps the fit to the E175 engine position. |
+| **Decided** | 2026-12-01 · **Applied** |
+| **Effect** | **SCV: 57 removals dropped** (blank assembly): 56 are 2017–2019 "Removed to reinstall onto NHA" FOM record moves, but **1 is a real unscheduled removal** — GRT28926, 629QX, 2018-08-02, TRBL-UNS. ⚠ See Part D. All other components: 0. |
+
+### B7 — OTLI removals recorded on the airframe (blank assembly)
+
+| | |
+|---|---|
+| **Question** | From Oct 2022 to Mar 2023 oil tank level indicators sat on the airframe record. Keep those removals? |
+| **Chosen** | Keep real removals; drop the 65 FOM "re-parenting" records ("Part should be installed on engine assy"). |
+| **Why** | 5 real removals (GFUE0348, GFUE0414, GFUE0418, EEDE4153, EEDE4539) would otherwise be lost; the FOM rows are record moves, not removals. |
+| **Decided** | 2026-12-03 · **Applied** |
+| **Effect** | OTLI: 65 removals dropped (hand-excluded `REPARENT_FOM_4121T65P02`). |
+
+### B8 — Hand-excluded FADEC records
+
+| | |
+|---|---|
+| **Question** | Some FADEC TRAX records are bookkeeping, not real events. |
+| **Chosen** | • `DUP_PN_RECORD_111E9320G61`: each FADEC loaded in 2017 had a second record under the GE P/N 111E9320G61. These duplicates were removed in May 2020 as a records cleanup ("per email from N. Elbagouri"), so their INT/INST and FOM removals are dropped.<br>• `SWAP_LMDAG949_2023_05_06`: LMDAG949 moved to the opposite side of 622QX (TRAX transaction 414774). Its life continues; the installed age is hand-set (`INSTALLED_TIME_OVERRIDES`: 25,167 h / 17,446 cyc as of 2026-12-01, from ERP). |
+| **Decided** | 2026-12-01 · **Applied** |
+| **Effect** | FADEC: 5 removals dropped (4 duplicate FOM + 1 swap), plus 4 duplicate INT/INST records. |
+
+### B9 — TRAX initial load (INT/INST) is the start of observation
+
+| | |
+|---|---|
+| **Chosen** | INT/INST = "we start watching here", not a new install. The age comes from the TRAX counters. |
+| **Decided** | 2026-11-30 · **Applied** |
+| **Effect** | 0 removed. |
+
+### B10 — INTERCHG (left/right swap) continues the life
+
+| | |
+|---|---|
+| **Options** | Treat as removal + install (new observation) · ignore · **swap, life continues** |
+| **Chosen** | The life continues through the swap; INTERCHG is read as an install of the unit in its new position. |
+| **Why** | Paired transactions on the same tail; nothing was wrong with the unit. GRT42270 was removed on the same day as its swap (647QX, 2020-08-06); that removal is a real F via R05 (repaired), with TSO 4,327 h continuous. |
+| **Decided** | 2026-12-03 · **Applied** |
+| **Effect** | 0 removed. Affects SCV GRT29248, GRT40658, GRT42268, GRT42270 and FADEC LMDBG875. |
+
+### B11 — Placeholder S/Ns are real units
+
+| | |
+|---|---|
+| **Options** | Drop them · **treat as units** |
+| **Chosen** | Treated as normal units, but excluded from R03 (they were never in inventory). |
+| **Decided** | 2026-12-03 · **Applied** |
+| **Effect** | 0 removed. |
+
+### B12 — Placeholder ages that start at the TRAX load date (MIN_ONLY)
+
+| | |
+|---|---|
+| **Question** | Ignition leads were only serialized in TRAX from about May 2025, and some placeholder units started counting at the load date. Their true age is unknown. |
+| **Options** | **Keep the TRAX age + flag** · use the engine TSN · exclude these lives |
+| **Chosen** | Keep the TRAX age as the minimum, with `age_certainty = MIN_ONLY` and `age_upper_hours` = the engine's TSN. Gap tolerance 100 h, compared on the unit's original engine only. Where there is no engine time to compare, `UNVERIFIED`. |
+| **Why** | All MIN_ONLY rows are suspensions. An understated suspension age makes the soft time conservative (shorter), which is safe. |
+| **Decided** | 2026-12-03 · **Applied** |
+| **Effect** | 0 removed. In the fit: MIN_ONLY Leads 108, OTLI 53, OBS 31, Exciter 3. |
+
+### B13 — 100,000-hour exchange placeholders are excluded
+
+| | |
+|---|---|
+| **Options** | Keep · **exclude** · replace with an estimate |
+| **Chosen** | Exclude from the fit (switch `EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True`). The rows stay in the table, tagged `UNKNOWN_100K`. |
+| **Why** | Exchange units with unknown times are entered at 100,000 h/cyc; that is not a real age. |
+| **Decided** | 2026-12-03 · **Applied** |
+| **Effect** | **38 rows** — Leads 12, OBS 9, SCV 7, OBV 3, ATS 2, T2 2, FMU 1, Fuel Pump 1, OTLI 1 (3 more 100K rows were already out for reason B14). |
+
+### B14 — A removal followed by a plain reinstall is not a life end
+
+| | |
+|---|---|
+| **Question** | A unit taken off and put back with TSO carried forward and no shop work (troubleshooting, robbery/SOS, access). Is that a suspension in the fit? |
+| **Chosen** | No. It is S in the table but **left out of the fit**. The same life continues and is counted once at its real end. |
+| **Why** | Counting it would add a fake "survived to t" point and double-count the life. |
+| **Decided** | 2026-12-01 · **Applied** |
+| **Effect** | **297 rows** — ATS 58, FMU 55, SCV 44, Fuel Pump 37, Seal PRV 34, Exciter 23, FADEC 23, OTLI 8, T2 8, OBV 5, OBS 2, Leads 0. |
+
+### B15 — How to read shop results (summary; details in document 01)
+
+| Decision | Chosen | Decided | Rules |
+|---|---|---|---|
+| Which shop field to trust | `confirm_code`, not `fault_confirm` (CONFIRM on nearly every row, even NFFs) | 2026-11-30 | R10 |
+| NFF / unable to duplicate | **S** (not a wear-out failure); `event_seen` counts it as F for a second view | 2026-12-01/02 | R10, R15 |
+| EXCHANGE code | **F** (the shop returned a different unit because a fault was found) | 2026-12-01 | R10 |
+| Repair | **Always F**, whatever the code | 2026-12-02 | R05 |
+| TIME code | Not trusted on its own: TIME + failure finding = F; part-only removal later overhauled = F; engine-change units overhauled at the shop visit stay S | 2026-12-02/03 | R08, R11 |
+| ECMP / precautionary / "SEAL PRV R/R" | **F** (poor performance, engineering-directed) | 2026-12-02 | R02, R04 |
+| FADEC ECM annealing (no TSR reset) | **S** (not a repair) | 2026-12-02 | R15 |
+| Damage | In operation = **F**; shop/transit damage = S (decided on SCV GRT61372) | 2026-12-03 | R07, R12 |
+| S/N not in inventory | Last removal = **provisional F** (presumed exchanged) | 2026-12-02 | R03 |
+| Scheduled removals | Only **engine changes** are truly scheduled (switch `NON_ENGINE_SCHEDULED_IS_UNSCHEDULED = True`) | 2026-12-03 | R30 |
+| OBS functional test at C-check | **S** | 2026-12-03 | R13 |
+| SOS moves | Not F (not counted even in `event_seen`) | 2026-12-02 | R20 |
+| Teardown matching | Match by order number first, then S/N + date window. Reject an RO created after the unit's next removal. | 2026-12-03 | all |
+
+Effect: these decide F vs S; they do not remove rows from the fit.
+
+### B16 — Installed-unit ages come from `part_live_tso` (with the S/N + P/N fix)
+
+| | |
+|---|---|
+| **Chosen** | Installed TSO hours come from `qx_ppmtx_gold_part_live_tso`. Cycles = inventory TSO cycles + cycles the tail has flown since. Fallback: last TRAX TSO + hours flown since install. `merge_part_live_tso()` was fixed to key on S/N + P/N (26,606 rows changed fleet-wide). |
+| **Decided** | 2026-11-30 (source); fix 2026-12-02/03 · **Applied** |
+| **Effect** | 0 removed. The cycles derivation for installed units still needs a spot-check (to-do). |
+
+### B17 — `part_live_times` S/N-only key
+
+| | |
+|---|---|
+| **Chosen** | Fix later as its own PR (GitHub issue drafted). Today these rows are flagged `LIVE_TIMES_PN_MISMATCH` (189 installed rows). |
+| **Decided** | 2026-12-03 · **To-do** |
+| **Effect** | None on the fit (installed ages come from `part_live_tso`). |
+
+### B18 — Provisional failures count as F in the main fit
+
+| | |
+|---|---|
+| **Chosen** | Provisional F is used as F; a sensitivity fit excludes them. Results flip automatically once the shop data arrives in TRAX, or when you record a verified result (verify queue, to-do). |
+| **Decided** | *Assumed* (Copilot default; never explicitly confirmed) ⚠ |
+| **Effect** | 0 removed. In the fit: 80 provisional F — Exciter 19, OBS 13, OTLI 13, T2 10, Seal PRV 8, Fuel Pump 5, Leads 3, SCV 3, ATS 2, FMU 2, OBV 2. |
+
+### B19 — Shop-report verify queue
+
+| | |
+|---|---|
+| **Chosen** | One persistent to-do list of removals whose shop report should be read (provisional F + `tdr_verify_reason` rows), across all dates, batched for Nelson's teardown-report tool. Only you enter verified F/S results. A top-priority rule will read them, so they survive daily rebuilds; R01 will move there. |
+| **Decided** | 2026-12-03 · **To-do** |
+| **Effect** | Will change F/S on verified rows; no rows removed. |
+
+### B20 — Fit both hours and cycles
+
+| | |
+|---|---|
+| **Chosen** | Fit both. The soft time defaults to **cycles** for ATS, SCV, Exciter and Ignition Leads (starting system: wear follows starts), and **hours** for the rest. Pick the clock with the better fit per component. |
+| **Decided** | 2026-12-03 · **Decided** (fits to-do) |
+| **Effect** | 0 removed. |
+
+### B21 — Sensitivity fits that must always be run
+
+| Variant | What changes | Why |
+|---|---|---|
+| UNVERIFIED in vs out | Drop `age_certainty = UNVERIFIED` (Exciter 15, OBS 17, OTLI 10, SCV 3, Leads 2, ATS 1 in the fit — mostly F) | Ages may be incomplete |
+| PRIOR_REPAIR in vs out | Drop the 17 rows in B3 | Unseen earlier failure |
+| Provisional F as F vs out | B18 | Shop result unknown |
+| `event` vs `event_seen` | NFF counted as F | "Removal rate" view |
+| Switch `NON_ENGINE_SCHEDULED_IS_UNSCHEDULED` on/off | Part-only "scheduled" removals | Trust in reason codes |
+| 100K in vs out | B13 | Check its influence |
+
+Decided 2026-12-03 (UNVERIFIED) / 2026-12-04 (PRIOR_REPAIR); others planned · **To-do**.
+
+### B22 — Engineering tolerances
+
+| Setting | Value | Used for |
+|---|---|---|
+| `_RESET_TOL_HRS` | 1 h | Detecting a TSO/TSR reset; PRIOR_REPAIR test (TSR < TSO − 1 h) |
+| `_LIVE_TSO_TOL_HRS` | 50 h | Installed age vs TRAX consistency flag |
+| `_CYC_TOL` | 5 cycles | TSO vs TSN cycle slack |
+| `_AGE_GAP_TOL_HRS` | 100 h | Placeholder age vs engine TSN (MIN_ONLY test) |
+
+Status: *Assumed* (set by Copilot during the build) ⚠. They only set flags and age_certainty; they do not change F/S directly.
+
+---
+
+## Part C — What was removed from the fit and why
+
+### C1 — Reconciliation per population
+
+Read left to right: TRAX removals → the lives table → the fit. Each row adds up:
+- **Lives removals** = TRAX removals − hand-excluded − engine filter
+- **Table rows** = lives removals + installed
+- **In fit** = table rows − reinstalled − 100K − after/before first F
+
+| Population | TRAX removals (in-scope P/Ns) | − Hand-excluded records (B7, B8) | − Engine filter (B6) | = Lives removals | + Installed | = Table rows | − Reinstalled, not a life end (B14) | − 100K age (B13) | − After/before first F (B2) | = **In fit** | F / S in fit |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| ATS | 97 | 0 | 0 | 97 | 100 | 197 | 58 | 2 | 7 | **130** | 31 / 99 |
+| Exciter | 164 | 0 | 0 | 164 | 200 | 364 | 23 | 0 | 1 | **340** | 28 / 312 |
+| FADEC | 64 | 5 | 0 | 59 | 100 | 159 | 23 | 0 | 29 | **107** | 27 / 80 |
+| FMU | 74 | 0 | 0 | 74 | 100 | 174 | 55 | 1 | 7 | **111** | 11 / 100 |
+| Fuel Pump | 107 | 0 | 0 | 107 | 100 | 207 | 37 | 1 | 15 | **154** | 39 / 115 |
+| Ignition Leads | 22 | 0 | 0 | 22 | 200 | 222 | 0 | 12 | 0 | **210** | 4 / 206 |
+| OBV | 106 | 0 | 0 | 106 | 100 | 206 | 5 | 3 | 35 | **163** | 31 / 132 |
+| Oil Bypass Switch | 41 | 0 | 0 | 41 | 100 | 141 | 2 | 9 | 2 | **128** | 21 / 107 |
+| Oil Tank Level Ind. | 151 | 65 | 0 | 86 | 100 | 186 | 8 | 1 | 21 | **156** | 26 / 130 |
+| SCV | 173 | 0 | 57 | 116 | 100 | 216 | 44 | 7 | 31 | **134** | 39 / 95 |
+| Seal PRV | 154 | 0 | 0 | 154 | 100 | 254 | 34 | 0 | 8 | **212** | 89 / 123 |
+| T2 Sensor | 23 | 0 | 0 | 23 | 100 | 123 | 8 | 2 | 2 | **111** | 15 / 96 |
+| **Total** | **1,176** | **70** | **57** | **1,049** | **1,400** | **2,449** | **297** | **38** | **158** | **1,956** | **361 / 1,595** |
+
+Notes:
+- **"Installed"** = 100 per population (50 aircraft, 100 engines); Exciter and Leads have 2 per engine.
+- **Exclusion order.** When a row has several reasons, it is counted under the first one, in column order. Example: 3 UNKNOWN_100K rows (ATS 2, SCV 1) are counted under "Reinstalled".
+- **Not in the table at all** (P/N scope, B5): Q400 oil bypass switch 3122428-03 (956 removals) and Q400 FMU 819800-x (719 removals). Alternate P/Ns with zero TRAX records remove nothing.
+- **SCV engine filter, 57 rows:** 56 FOM record moves (2017–2019) + 1 real removal, GRT28926 (see Part D).
+- **Hand-excluded removals:**
+  - FADEC 5: 4 × 111E9320G61 duplicate FOM + 1 × LMDAG949 swap. The 4 duplicate INT/INST records are also dropped, but they are not removals.
+  - OTLI 65: FOM re-parenting.
+
+### C2 — Kept in the fit but flagged (run with/without)
+
+| Population | Provisional F (B18) | UNVERIFIED age (B21) | MIN_ONLY age (B12) | PRIOR_REPAIR (B3) |
+|---|---|---|---|---|
+| ATS | 2 | 1 | 0 | 0 |
+| Exciter | 19 | 15 | 3 | 2 |
+| FADEC | 0 | 0 | 0 | 0 |
+| FMU | 2 | 0 | 0 | 1 |
+| Fuel Pump | 5 | 0 | 0 | 1 |
+| Ignition Leads | 3 | 2 | 108 | 0 |
+| OBV | 2 | 0 | 0 | 1 |
+| Oil Bypass Switch | 13 | 17 | 31 | 0 |
+| Oil Tank Level Ind. | 13 | 10 | 53 | 7 |
+| SCV | 3 | 3 | 0 | 3 |
+| Seal PRV | 8 | 0 | 0 | 0 |
+| T2 Sensor | 10 | 0 | 0 | 2 |
+| **Total** | **80** | **48** | **195** | **17** |
+
+### C3 — Small-sample warning
+
+Ignition Leads have only **4 failures** in the fit, and FMU only **11**. A Weibull fit with fewer than ~5–10 failures has very wide confidence bounds; treat any soft time from it as indicative only.
+
+---
+
+## Part D — Items that need your input
+
+Reasoning or confirmation is missing for these items. Please supply it rather than letting me guess.
+
+| # | Item | What I need |
+|---|---|---|
+| D1 | **Why these 12 components** were chosen | The selection reason (cost, removals, reliability programme list…). Not in the code or chat. |
+| D2 | **Existing soft times** other than Fuel Pump (20,000 h) | Current soft time (and its unit) per component, to compare against the fits. |
+| D3 | **SCV GRT28926, 629QX, 2018-08-02, TRBL-UNS** — a real unscheduled removal dropped by the engine filter (the SCV was on the airframe record) | Keep it out, or treat SCV like OTLI: keep real blank-assembly removals and hand-exclude the 56 FOM record moves? This would be a population change, so it needs your approval. |
+| D4 | **Provisional F = F in the main fit** (B18) | Confirm, or make "provisional excluded" the main fit. |
+| D5 | **Engineering tolerances** (B22) | Confirm 1 h / 50 h / 5 cycles / 100 h are acceptable. |
+| D6 | **Q400 FMU 819800-x** left out | Confirm it is the Q400 FMU (same next-higher assembly 3121627-01 as the Q400 oil bypass switch 3122428-03). |
+| D7 | **OTLI GFUE0414** (2023-06-08, TSO 168 h): R08 calls it F, but the shop wrote "failure **not** confirmed" | F or S? Should R08 skip rows where the shop said NFF (like R07/R12)? |
+| D8 | **Exciter UNLAE313** (742 h): NFF but overhauled → F by R11 | Is an overhaul after an NFF a failure, or a shop policy? |
+| D9 | **Why FADEC and T2 have no engine filter** | The code says "airframe-mounted"; confirm for T2 (the decision entry mentions FADEC only). |
