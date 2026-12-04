@@ -2039,6 +2039,11 @@ for table, count in results.items():
 print("-" * 52)
 print(f"{'TOTAL':<40} {total_rows:>10,}")
 
+# Some merges catch their own errors and return 0; fail the job so the on_failure email fires.
+failed = [table for table, count in results.items() if not count]
+if failed:
+    raise RuntimeError(f"Gold merge failed or wrote 0 rows for: {', '.join(failed)}")
+
 # COMMAND ----------
 
 # MAGIC %md

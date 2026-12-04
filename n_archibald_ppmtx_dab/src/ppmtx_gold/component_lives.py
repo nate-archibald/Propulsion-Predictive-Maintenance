@@ -336,7 +336,8 @@ _AGE_GAP_TOL_HRS = 100
 
 # ---------------------------------------------------------------------------
 # DATA DECISIONS ("forks"): choices that shape the data but are not F/S rules. Review these in the
-# total rule/decision review. status: DECIDED (user) | ASSUMED (needs confirmation) | OPEN.
+# total rule/decision review. status: DECIDED (user) | ASSUMED (needs confirmation) | OPEN |
+# TODO (decided, work not done yet).
 # Published to the rules table as group 9_DATA_DECISION.
 # ---------------------------------------------------------------------------
 DATA_DECISIONS = [
@@ -350,7 +351,8 @@ DATA_DECISIONS = [
              "Ignition Leads black+gray = one population (population column)."},
     {"id": "PN_LIST_PER_COMPONENT", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "-", "choice": "WEIBULL_PN_SCOPE",
-     "note": "P/Ns confirmed by user per component. ATS '350593-6' was read as 3505953-6 (typo assumed)."},
+     "note": "P/Ns confirmed by user per component. ATS P/N 3505953-6 confirmed by user 2026-12-03 "
+             "('350593-6' was a typo)."},
     {"id": "ENGINE_FILTER", "applies_to": "all", "decided": "2026-12-01", "status": "DECIDED",
      "options": "on | off per component", "choice": "on (nha_pn LIKE 'CF34-8E5%'); off for FADEC",
      "note": "FADEC (and T2 when added) are airframe-mounted."},
@@ -374,9 +376,11 @@ DATA_DECISIONS = [
     {"id": "INT_INST_IS_OBSERVATION_START", "applies_to": "all", "decided": "2026-11-30", "status": "DECIDED",
      "options": "real install | start of observed history", "choice": "start of observed history",
      "note": "TRAX initial load (~2017-2019). Age comes from the TRAX time controls, not the load date."},
-    {"id": "INTERCHG_AS_INSTALL", "applies_to": "all", "decided": "2026-12-03", "status": "OPEN",
-     "options": "install | ignore", "choice": "treated as a START (install) event",
-     "note": "TRAX INTERCHG transaction type - not investigated yet."},
+    {"id": "INTERCHG_AS_INSTALL", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "install | ignore", "choice": "treated as a START (install) event; life continues through the swap",
+     "note": "INTERCHG = L/R position swap on the same tail (paired transactions). Not a removal, no new life. "
+             "Seen: 647QX 2020-08-06 GRT42268<->GRT42270 (GRT42270 then REMOVED the same day = F via R05, "
+             "TSO 4,327 continuous); 642QX 2023-05-11 GRT29248<->GRT40658; 622QX 2023-05-06 FADEC LMDBG875."},
     {"id": "PLACEHOLDER_SN_AS_UNIT", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "drop | treat as unit", "choice": "treat as a normal unit; excluded from R03",
      "note": "TRAX initial-load S/Ns (620QXLH, 627LHENG, 902699LH, 902606EX2, 902836S)."},
@@ -417,9 +421,25 @@ DATA_DECISIONS = [
     {"id": "SN_NORMALIZATION", "applies_to": "all", "decided": "2026-11-30", "status": "DECIDED",
      "options": "-", "choice": "upper + trim; raw kept in pn_raw/sn_raw",
      "note": "Near-duplicate S/Ns are flagged (SN_KEY_COLLISION, SN_ALPHA_PREFIX_VARIANT), never merged."},
-    {"id": "MULTI_FAILURE_LIFE_ROWS", "applies_to": "all", "decided": None, "status": "OPEN",
-     "options": "every removal | first F per life | last row per life", "choice": "undecided",
-     "note": "Which rows of a life with repairs (no TSO reset) go into the Weibull."},
+    {"id": "MULTI_FAILURE_LIFE_ROWS", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "every removal | first F per life | last row per life",
+     "choice": "first F per life feeds the TSO fit; repeat F after a repair -> separate TSR repair-quality view",
+     "note": "A quick re-failure after repair is likely a shop-quality issue, not wear-out. "
+             "NOT YET APPLIED: weibull_include still counts every removal (31 lives / 41 extra F on 2026-12-03)."},
+    {"id": "FIT_CLOCK_HOURS_AND_CYCLES", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "hours | cycles | both", "choice": "fit both; soft time unit defaults to cycles for "
+     "starting-system parts (ATS, SCV, EXCITER, IGNITION LEADS), hours for the rest",
+     "note": "Pick the clock with the better fit/lower scatter per component; check INSTALLED cso_cycles derivation."},
+    {"id": "UNVERIFIED_SENSITIVITY", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
+     "options": "include | exclude | both", "choice": "always fit twice: with and without age_certainty = UNVERIFIED; "
+     "MIN_ONLY stays in as right-censored at the minimum age",
+     "note": "UNVERIFIED rows are mostly F (Exciter 15, OBS 11, OTLI 10, SCV 3, Leads 2, ATS 1) - "
+             "report both fits when they differ."},
+    {"id": "PART_LIVE_TIMES_SN_PN_FIX", "applies_to": "part_live_times (upstream)", "decided": "2026-12-03",
+     "status": "TODO", "options": "keep S/N key | key on S/N + P/N (like part_live_tso)",
+     "choice": "fix later as its own PR (see GitHub issue)",
+     "note": "merge_part_live_times groups by S/N only; 18,486 S/Ns exist under >1 P/N. Needs PK (sn, pn), "
+             "synced Lakebase table PK, and server.ts sn-only joins updated. Today: LIVE_TIMES_PN_MISMATCH flag."},
 ]
 
 
