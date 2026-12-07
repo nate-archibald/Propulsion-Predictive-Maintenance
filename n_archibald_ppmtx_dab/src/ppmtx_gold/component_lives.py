@@ -121,7 +121,8 @@ EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True
 #   sn_not_in_inventory, wo_category (qx_trax_wo.wo_category, e.g. C1 CHECK / ENGINE / ELINE).
 # ---------------------------------------------------------------------------
 # Shared text patterns (lower-case regex) used by several rules below.
-_NFF_FINDING_RX = "unable to duplicate|no fault found|could not verify|unable to verify|could not duplicate"
+_NFF_FINDING_RX = ("unable to duplicate|no fault found|could not verify|unable to verify|could not duplicate"
+                   "|n[.]f[.]f")  # 'N.F.F.' added 2026-12-07 (SCV GRT41340)
 _FAILURE_FINDING_RX = ("fail|worn|ruptur|unable to calibrate|erod|stripped|damag|leak|crack|faulty"
                        "|seiz|flats|missing|loss|stuck|stucked|out of spec|out of tol|did not operate")
 _FAILURE_REMOVAL_REASON_RX = ("flow loss|loss of|leak|puddle|seiz|fail|inop|fluctuat"
@@ -377,7 +378,12 @@ DATA_DECISIONS = [
     {"id": "NFF_OVERHAUL_IS_SHOP_POLICY", "applies_to": "all", "decided": "2026-12-04", "status": "DECIDED",
      "options": "F (R11) | S", "choice": "S when the shop finding says no fault found",
      "note": "Exciter UNLAE313 2025-02-03 (742 h): 'No fault found' but overhauled -> S. SCV GRT41340 "
-             "(code NFF, finding 'N.F.F.', overhauled) is the same pattern - still F, pending review."},
+             "2020-12-24 (code NFF, finding 'N.F.F.', overhauled) -> S: 'N.F.F.' added to the NFF wording "
+             "(2026-12-07)."},
+    {"id": "ENGINEERING_TOLERANCES", "applies_to": "all", "decided": "2026-12-07", "status": "DECIDED",
+     "options": "values", "choice": f"reset {_RESET_TOL_HRS} h, live TSO {_LIVE_TSO_TOL_HRS} h, "
+                                    f"cycles {_CYC_TOL}, age gap {_AGE_GAP_TOL_HRS} h",
+     "note": "User-confirmed. They only set flags and age_certainty; they do not change F/S directly."},
     {"id": "R12_NOT_CONFIRMED_WORDING", "applies_to": "OIL TANK LEVEL INDICATOR", "decided": "2026-12-04",
      "status": "DECIDED", "options": "F | S", "choice": "keep F",
      "note": "OTLI GFUE0414 2023-03-05 (R12) and 2023-06-08 (R08): 'customer reported failure not confirmed' "

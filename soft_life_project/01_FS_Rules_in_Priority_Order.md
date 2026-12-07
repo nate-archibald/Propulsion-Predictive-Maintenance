@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Data as of** | 2026-12-04 (table `qx_ppmtx_gold_component_lives`, rebuilt after the 2026-12-04 SCV GRT28926 / Exciter UNLAE313 change) |
+| **Data as of** | 2026-12-07 (table `qx_ppmtx_gold_component_lives`, rebuilt after the SCV GRT41340 "N.F.F." change) |
 | **Rules source** | `n_archibald_ppmtx_dab/src/ppmtx_gold/component_lives.py` → `EVENT_RULES` |
 | **Rules table** | `subject_maintenanceengineering_test.an_maintenanceengineering_ods.qx_ppmtx_gold_component_lives_rules` (rule_group `1_EVENT_RULE`) |
 | **Scope of this document** | The 20 F/S rules only. Weibull include/exclude choices, hand-excluded records and P/N scope are in `02_Data_Decisions_Affecting_the_Weibull_Fit.md`. |
@@ -27,7 +27,7 @@
 |---|---|
 | **Failure-finding words** (shop finding) | fail, worn, ruptur(ed), unable to calibrate, erod(ed), stripped, damag(ed), leak, crack, faulty, seiz(ed), flats, missing, loss, stuck/stucked, out of spec, out of tol, did not operate |
 | **Failure-removal-reason words** (mechanic's removal reason) | flow loss, loss of, leak, puddle, seiz(ed), fail, inop, fluctuat(ion), high oil consumption, vibrat(ion), smoke |
-| **No-fault-found words** | unable to duplicate, no fault found, could not verify, unable to verify, could not duplicate |
+| **No-fault-found words** | unable to duplicate, no fault found, could not verify, unable to verify, could not duplicate, N.F.F. |
 | **Failed-test words** | "fail… functional/function/func/ops/test", did not operate, did not pass, test fail |
 | **Functional-test-due words** | "functional/function/func test/check due", "due functional/function/func test/check" |
 | **Engineering-directed words** | precaution(ary), "seal prv r/r" |
@@ -48,8 +48,8 @@
 | 6 | R07_FAILURE_IN_REMOVAL_REASON | Mechanic described a failure | F | 26 | 26 | 26 / 0 | 25 | 6 populations |
 | 7 | R08_TIME_WITH_FAILURE_FINDING | Coded TIME, but the shop found a failure | F | 24 | 23 | 24 / 0 | 23 | 5 populations |
 | 8 | R09_FAILED_TEST_VS_SHOP_CODE | Failed a functional test, shop coded TIME/NFF | F (prov.) | 3 | 3 | 3 / 0 | 3 | OBS only |
-| 9 | R11_OVERHAUL_AFTER_TIME_NFF | Part-only removal overhauled despite TIME/NFF code | F | 27 | 26 | 27 / 0 | 27 | 4 populations |
-| 10 | R10_TEARDOWN_CODE | Shop teardown confirm code | F or S | 55 | 53 | 34 / 21 | 36 | 10 populations |
+| 9 | R11_OVERHAUL_AFTER_TIME_NFF | Part-only removal overhauled despite TIME/NFF code | F | 26 | 25 | 26 / 0 | 26 | 4 populations |
+| 10 | R10_TEARDOWN_CODE | Shop teardown confirm code | F or S | 56 | 53 | 34 / 22 | 37 | 10 populations |
 | 11 | R12_UNMAPPED_CODE_FAILURE_FINDING | No usable code, but the shop found a failure | F | 23 | 23 | 23 / 0 | 20 | 8 populations |
 | 12 | R13_HEAVY_CHECK_FUNCTIONAL_TEST | Removed for a C-check functional test | S | 7 | 7 | 0 / 7 | 7 | OBS only |
 | 13 | R03_NOT_IN_INVENTORY_EXCHANGED | S/N disappeared from inventory (presumed exchanged) | F (prov.) | 23 | 23 | 23 / 0 | 23 | 10 populations |
@@ -60,7 +60,7 @@
 | 18 | R45_RETURNED_TO_SERVICE_NO_RO | Returned to service from stock, no RO | S | 3 | 3 | 0 / 3 | 2 | Exciter, Fuel Pump |
 | 19 | R31_REMOVED_WITH_ENGINE_NO_FAILURE | Came off with its engine, nothing else known | S | 8 | 8 | 0 / 8 | 8 | Exciter, OTLI |
 | 20 | R50_OPEN_UNSCHED | Unscheduled removal, shop result not back | F (prov.) | 59 | 59 | 59 / 0 | 54 | 11 populations |
-| | **Total** | | | **2,450** | | **406 / 2,044** | **1,956** | |
+| | **Total** | | | **2,450** | | **405 / 2,045** | **1,956** | |
 
 **Coverage check:** every one of the 2,450 rows is caught by a rule (0 rows with no rule). No rule catches 0 rows.
 
@@ -175,24 +175,25 @@
 
 - **What it does:** → F when the part came off **by itself** (not with its engine), the code is TIME or NFF, and the shop then **overhauled** it. **Not applied** when the shop finding contains no-fault-found words (that overhaul is shop policy, not a failure).
 - **Why it exists:** TIME codes proved unreliable (ECMP removals were coded TIME). A part-only removal that ends in an overhaul means something was wrong. Overhauls of units that came off **with the engine** stay S (engine shop visit / soft time). Decided 2026-12-03 ("a time reset is not a trump"). The NFF-finding exception was added 2026-12-04 after Exciter UNLAE313.
-- **Caught:** 27 rows / 26 units — Exciter 1, Fuel Pump 4, SCV 2, Seal PRV 20 (all F).
+- **Caught:** 26 rows / 25 units — Exciter 1, Fuel Pump 4, SCV 1, Seal PRV 20 (all F).
 
 | Component | P/N | S/N | Removed | TSO h | Key text | Rule says | Runner-up says |
 |---|---|---|---|---|---|---|---|
 | Fuel Pump | 829500-9 | ATC57576 | 2025-10-04 | 17,054 | Category INOP; code TIME; no finding text; overhauled | F | **R10 → S** |
 | Seal PRV | 421645-2 | WCP5060P | 2023-10-23 | 2,710 | Category INST; code TIME; no finding text; overhauled | F | **R10 → S** |
 
-- **Effect on F/S:** changes all 27 rows from S to F.
-- **Not caught (exception):** Exciter UNLAE313 (2025-02-03, 742 h): code TIME, shop "Fault not confirmed. No fault found.", overhauled → now **S via R10** (user decision 2026-12-04: overhaul after NFF = shop policy).
-- ⚠ **Same pattern, still F:** SCV GRT41340 (2020-12-24, 5,611 h): code NFF, finding "N.F.F.", overhauled. "N.F.F." is not in the no-fault-found word list, so R11 still calls it F. Decide whether it should also be S.
+- **Effect on F/S:** changes all 26 rows from S to F.
+- **Not caught (exceptions, shop found no fault → overhaul was shop policy → S via R10):**
+  - Exciter UNLAE313 (2025-02-03, 742 h): code TIME, shop "Fault not confirmed. No fault found." (user decision 2026-12-04).
+  - SCV GRT41340 (2020-12-24, 5,611 h): code NFF, shop "N.F.F." ("N.F.F." added to the no-fault-found word list, user decision 2026-12-07).
 
 ### Priority 10 — R10_TEARDOWN_CODE — Shop teardown confirm code
 
 - **What it does:** Uses the shop's confirm code: **CONFIRMD / EXCHANGE → F; TIME / O/HAUL / NFF / MOD → S.** Codes not in this list (blank, UNKNOWN, OTHER, BENCHCK, BER, WRNTY…) fall through to the rules below.
 - **Why it exists:** It is the shop's own verdict and was the original core rule. Decided 2026-11-30/12-01 (NFF = S, EXCHANGE = F).
-- **Caught:** 54 rows / 53 units — 34 F / 20 S:
-  - ATS 10F; Exciter 2F/2S; FADEC 9F/8S; Fuel Pump 7F/1S; Leads 1F; OBS 1S;
-  - OBV 1F; SCV 2F/4S; Seal PRV 2F/1S; T2 3S.
+- **Caught:** 56 rows / 53 units — 34 F / 22 S (37 in the fit):
+  - ATS 10F; Exciter 2F/3S; FADEC 9F/8S; Fuel Pump 7F/1S; Leads 1F; OBS 1S;
+  - OBV 1F; SCV 2F/5S; Seal PRV 2F/1S; T2 3S.
 
 | Component | P/N | S/N | Removed | TSO h | Key text | Rule says | Runner-up says |
 |---|---|---|---|---|---|---|---|
@@ -359,7 +360,7 @@ R04, R07 and R20 (wherever another rule matches, it gives the same F/S). They ar
 | Winner | Runner-up | Rows | Effect of the order |
 |---|---|---|---|
 | R30 Scheduled with engine (S) | R40 Shop work (F) | 105 | Engine-change units overhauled at the shop visit stay S — deliberate. |
-| R11 Overhaul after TIME/NFF (F) | R10 Code (S) | 27 | The TIME/NFF code is overridden by the overhaul. |
+| R11 Overhaul after TIME/NFF (F) | R10 Code (S) | 26 | The TIME/NFF code is overridden by the overhaul. |
 | R05 Repair (F) | R30 Scheduled (S) / R10 Code (S) | 9 / 7 | A repair beats the category or the code. |
 | R31 With engine (S) | R50 Open (F) | 8 | An engine removal is not counted as a part failure. |
 | R13 C-check test (S) | R50 Open (F) / R03 (F) | 6 / 1 | Functional-test removals are not counted as failures. |
@@ -380,7 +381,7 @@ The columns come from the lives builder (see the column list above `EVENT_RULES`
 ```text
 _FAILURE_FINDING_RX          = fail|worn|ruptur|unable to calibrate|erod|stripped|damag|leak|crack|faulty|seiz|flats|missing|loss|stuck|stucked|out of spec|out of tol|did not operate
 _FAILURE_REMOVAL_REASON_RX   = flow loss|loss of|leak|puddle|seiz|fail|inop|fluctuat|high oil consumption|vibrat|smoke
-_NFF_FINDING_RX              = unable to duplicate|no fault found|could not verify|unable to verify|could not duplicate
+_NFF_FINDING_RX              = unable to duplicate|no fault found|could not verify|unable to verify|could not duplicate|n[.]f[.]f
 _FAILED_TEST_RX              = fail[a-z]* (functional|function|func|ops|test)|did not (operate|pass)|test fail
 _FUNC_TEST_DUE_RX            = (functional|function|func) (test|check) due|due (functional|function|func) (test|check)
 _ENGINEERING_DIRECTED_RX     = precaution|seal prv r/r

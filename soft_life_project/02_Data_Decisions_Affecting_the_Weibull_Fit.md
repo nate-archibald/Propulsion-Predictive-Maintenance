@@ -4,10 +4,10 @@
 
 | | |
 |---|---|
-| **Data as of** | 2026-12-04 (table `qx_ppmtx_gold_component_lives`, rebuilt after the 2026-12-04 SCV GRT28926 / Exciter UNLAE313 change) |
+| **Data as of** | 2026-12-07 (table `qx_ppmtx_gold_component_lives`, rebuilt after the SCV GRT41340 "N.F.F." change) |
 | **Decision source** | `DATA_DECISIONS`, `EXCLUDED_RECORDS`, `WEIBULL_PN_SCOPE` and switches in `n_archibald_ppmtx_dab/src/ppmtx_gold/component_lives.py`; Copilot chat sessions of 2026-11-30 → 2026-12-04 |
 | **Decided by** | Nathan Archibald (QX reliability engineering), unless marked *assumed* (proposed by Copilot, not yet confirmed) |
-| **Why these 12 parts** | Leadership's list of the propulsion parts with the most impact on the budget. Only 3 have a soft time today. |
+| **Why these 12 parts** | Leadership's list of the propulsion parts with the most impact on the budget. Only 3 have a soft time today: **Fuel Pump 20,000 h, FMU 18,000 h, FADEC 18,000 h**. |
 | **Companion document** | `01_FS_Rules_in_Priority_Order.md` (how each removal becomes F or S) |
 | **Kept in sync** | Hand-written. Ask Copilot to "refresh the soft life project docs" after a change. |
 
@@ -74,7 +74,7 @@
 | **Weibull beta (β), shape** | β < 1: early-life failures (infant mortality). β ≈ 1: random failures (a soft time does **not** help). β > 1: wear-out (a soft time **can** help). | |
 | **Weibull eta (η), scale** | The characteristic life: the age by which 63.2 % of units are expected to have failed. | |
 | **B10 life** | The age by which 10 % of units are expected to have failed. A common starting point for a soft time. | |
-| **Soft time** | A recommended (not mandatory) removal age, used to decide whether a unit that is off-wing anyway should be overhauled before reinstall. It assumes the unit is in its **original life with no failures so far**. | Fuel Pump existing soft time: 20,000 h. |
+| **Soft time** | A recommended (not mandatory) removal age, used to decide whether a unit that is off-wing anyway should be overhauled before reinstall. It assumes the unit is in its **original life with no failures so far**. | Fuel Pump existing soft time: 20,000 h (FMU and FADEC: 18,000 h). |
 | **weibull_include** | Column in the lives table: `true` = this row feeds the fit. `weibull_exclude_reason` says why a row is out. | |
 | **Engine filter (NHA)** | Only removals whose next-higher assembly is a CF34-8E5 engine are used. Airframe-mounted parts (FADEC, T2) have no engine filter. | |
 
@@ -104,7 +104,7 @@ Status key: **Decided** = confirmed by you. **Applied** = decided and live in th
 | **Chosen** | **(B).** Each life feeds exactly one row: its **first F**, or, if it never failed, its last row (removal or still installed). Later rows → `AFTER_FIRST_F_IN_LIFE`; earlier non-failure rows of a life that later fails → `BEFORE_FIRST_F_IN_LIFE`. |
 | **Why** | The soft time is for units in their original life with no prior failures, which is the case for most units considered for removal. After the first failure, the remaining life measures repair quality, not wear-out. A quick repeat failure is most likely a shop issue. Counting repeats would add many short lives and drag the soft time down. Repeat failures stay in the table for a separate TSR "repair quality" view. |
 | **Decided** | Option chosen 2026-12-03; applied 2026-12-04 (commit `c4e0411`) · **Applied** |
-| **Effect** | **159 rows** left out — FADEC 29, OBV 35, SCV 32, OTLI 21, Fuel Pump 15, Seal PRV 8, ATS 7, FMU 7, OBS 2, T2 2, Exciter 1, Leads 0. Of those, **42 are repeat failures** (OTLI 13, OBV 12, SCV 10, FADEC 3, Fuel Pump 3, Seal PRV 1); the rest are S rows after a first F. Failures: 406 in the table → 360 in the fit (the other 4 are 100K-age failures, B13). |
+| **Effect** | **159 rows** left out — FADEC 29, OBV 35, SCV 32, OTLI 21, Fuel Pump 15, Seal PRV 8, ATS 7, FMU 7, OBS 2, T2 2, Exciter 1, Leads 0. Of those, **42 are repeat failures** (OTLI 13, OBV 12, SCV 10, FADEC 3, Fuel Pump 3, Seal PRV 1); the rest are S rows after a first F. Failures: 405 in the table → 359 in the fit (the other 4 are 100K-age failures, B13). |
 
 ### B3 — Units repaired before TRAX history began (`PRIOR_REPAIR_IN_LIFE`)
 
@@ -234,7 +234,7 @@ Status key: **Decided** = confirmed by you. **Applied** = decided and live in th
 | EXCHANGE code | **F** (the shop returned a different unit because a fault was found) | 2026-12-01 | R10 |
 | Repair | **Always F**, whatever the code | 2026-12-02 | R05 |
 | TIME code | Not trusted on its own: TIME + failure finding = F; part-only removal later overhauled = F; engine-change units overhauled at the shop visit stay S | 2026-12-02/03 | R08, R11 |
-| Overhaul after the shop found no fault | **S**: the overhaul was shop policy, not a failure (Exciter UNLAE313, 742 h). SCV GRT41340 ("N.F.F.") is the same pattern but still F (to review). | 2026-12-04 | R11 exception |
+| Overhaul after the shop found no fault | **S**: the overhaul was shop policy, not a failure. Exciter UNLAE313 (742 h, 2026-12-04); SCV GRT41340 ("N.F.F.", 5,611 h, 2026-12-07 — "N.F.F." added to the no-fault-found words). | 2026-12-04/07 | R11 exception |
 | "Customer reported failure not confirmed" | **Kept F** (OTLI GFUE0414, 2023-03-05 and 2023-06-08) | 2026-12-04 | R08, R12 |
 | ECMP / precautionary / "SEAL PRV R/R" | **F** (poor performance, engineering-directed) | 2026-12-02 | R02, R04 |
 | FADEC ECM annealing (no TSR reset) | **S** (not a repair) | 2026-12-02 | R15 |
@@ -303,14 +303,14 @@ Decided 2026-12-03 (UNVERIFIED) / 2026-12-04 (PRIOR_REPAIR); others planned · *
 
 ### B22 — Engineering tolerances
 
-| Setting | Value | Used for |
+| Setting | Value | What it does, in plain words |
 |---|---|---|
-| `_RESET_TOL_HRS` | 1 h | Detecting a TSO/TSR reset; PRIOR_REPAIR test (TSR < TSO − 1 h) |
-| `_LIVE_TSO_TOL_HRS` | 50 h | Installed age vs TRAX consistency flag |
-| `_CYC_TOL` | 5 cycles | TSO vs TSN cycle slack |
-| `_AGE_GAP_TOL_HRS` | 100 h | Placeholder age vs engine TSN (MIN_ONLY test) |
+| `_RESET_TOL_HRS` | 1 h | Two times closer than 1 h count as "equal". Used to spot a reset (TSO/TSR set back to zero) and the PRIOR_REPAIR test (TSR < TSO − 1 h). |
+| `_LIVE_TSO_TOL_HRS` | 50 h | Flags an installed unit whose live age and TRAX age differ by more than 50 h. |
+| `_CYC_TOL` | 5 cycles | Allows TSO cycles to exceed TSN cycles by up to 5 before flagging (different cycle sources). |
+| `_AGE_GAP_TOL_HRS` | 100 h | A placeholder S/N whose age is more than 100 h below its engine's TSN is marked MIN_ONLY (true age is at least this). |
 
-Status: *Assumed* (set by Copilot during the build) ⚠. They only set flags and age_certainty; they do not change F/S directly.
+Status: **Decided** 2026-12-07 (you confirmed the values). They only set flags and age_certainty; they do not change F/S directly.
 
 ---
 
@@ -334,10 +334,10 @@ Read left to right: TRAX removals → the lives table → the fit. Each row adds
 | OBV | 106 | 0 | 0 | 106 | 100 | 206 | 5 | 3 | 35 | **163** | 31 / 132 |
 | Oil Bypass Switch | 41 | 0 | 0 | 41 | 100 | 141 | 2 | 9 | 2 | **128** | 21 / 107 |
 | Oil Tank Level Ind. | 151 | 65 | 0 | 86 | 100 | 186 | 8 | 1 | 21 | **156** | 26 / 130 |
-| SCV | 173 | 56 | 0 | 117 | 100 | 217 | 44 | 7 | 32 | **134** | 39 / 95 |
+| SCV | 173 | 56 | 0 | 117 | 100 | 217 | 44 | 7 | 32 | **134** | 38 / 96 |
 | Seal PRV | 154 | 0 | 0 | 154 | 100 | 254 | 34 | 0 | 8 | **212** | 89 / 123 |
 | T2 Sensor | 23 | 0 | 0 | 23 | 100 | 123 | 8 | 2 | 2 | **111** | 15 / 96 |
-| **Total** | **1,176** | **126** | **0** | **1,050** | **1,400** | **2,450** | **297** | **38** | **159** | **1,956** | **360 / 1,596** |
+| **Total** | **1,176** | **126** | **0** | **1,050** | **1,400** | **2,450** | **297** | **38** | **159** | **1,956** | **359 / 1,597** |
 
 Notes:
 - **"Installed"** = 100 per population (50 aircraft, 100 engines); Exciter and Leads have 2 per engine.
@@ -387,10 +387,12 @@ Ignition Leads have only **4 failures** in the fit, and FMU only **11**. A Weibu
 | D8 | Exciter UNLAE313 NFF but overhauled | S (shop policy) → B15. |
 | D9 | FADEC and T2 engine filter | Both are airframe components → B6. |
 
-### Still open
+### Answered 2026-12-07
 
-| # | Item | What I need |
+| # | Item | Answer |
 |---|---|---|
-| D2 | **Existing soft times** | Which 3 components have one, and the value and unit for each. Fuel Pump = 20,000 h is known. |
-| D5 | **Engineering tolerances** (B22) | Confirm 1 h / 50 h / 5 cycles / 100 h are acceptable. |
-| D10 | **SCV GRT41340** (2020-12-24, 5,611 h): code NFF, finding "N.F.F.", overhauled | Same pattern as UNLAE313, but still F because "N.F.F." is not in the no-fault-found word list. S or F? |
+| D2 | Existing soft times | Fuel Pump 20,000 h, FMU 18,000 h, FADEC 18,000 h. Compare the new fits against these. |
+| D5 | Engineering tolerances | Values confirmed → B22. |
+| D10 | SCV GRT41340 "N.F.F." | S; "N.F.F." added to the no-fault-found words → B15. |
+
+No open items right now.
