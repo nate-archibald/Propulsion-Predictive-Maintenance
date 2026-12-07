@@ -309,7 +309,7 @@ EXCLUDED_RECORDS = [
      "note": "FADEC: GE P/N duplicate of 4120T00P60 records; FOM removals were a records cleanup."},
     # LMDAG949 was swapped to the opposite engine of 622QX on 2023-05-06; same life continues.
     {"id": "SWAP_LMDAG949_2023_05_06",
-     "when": "upper(trim(h.sn)) = 'LMDAG949' AND h.transaction_type = 'REMOVE' AND h.transaction = 414774",
+     "when": "upper(trim(h.sn)) = 'LMDAG949' AND h.transaction_type = 'REMOVE' AND h.transaction = '414774'",
      "decided": "2026-12-01", "note": "FADEC LMDAG949 swapped L/R on 622QX - not a life end."},
     # Oct 2022-Mar 2023: oil tank level indicators moved from the airframe record onto the
     # engine assembly ("Part should be installed on engine assy") - records re-parenting only.
