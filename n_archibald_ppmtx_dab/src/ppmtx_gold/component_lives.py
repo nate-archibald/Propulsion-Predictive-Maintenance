@@ -34,8 +34,10 @@ WEIBULL_PN_SCOPE = [
     {"component": "SEAL PRV", "pn": "421645-2", "nha_pn_like": "CF34-8E5%"},
     {"component": "SEAL PRV", "pn": "4123T61P03", "nha_pn_like": "CF34-8E5%"},
     # Starter Control Valve: GE P/N + Honeywell vendor P/N (same S/Ns move between them).
-    {"component": "SCV", "pn": "4120T05P04", "nha_pn_like": "CF34-8E5%"},
-    {"component": "SCV", "pn": "3291339-4", "nha_pn_like": "CF34-8E5%"},
+    # 2017-2019 some SCVs sat on the airframe record (blank NHA): the real removal (GRT28926 2018-08-02)
+    # is kept, the FOM "reinstall onto NHA" record moves are in EXCLUDED_RECORDS.
+    {"component": "SCV", "pn": "4120T05P04", "nha_pn_like": "CF34-8E5%", "keep_blank_nha_removals": True},
+    {"component": "SCV", "pn": "3291339-4", "nha_pn_like": "CF34-8E5%", "keep_blank_nha_removals": True},
     # Air Turbine Starter: Honeywell P/N + GE P/N (user-confirmed 2026-12-03).
     {"component": "ATS", "pn": "3505953-6", "nha_pn_like": "CF34-8E5%"},
     {"component": "ATS", "pn": "4120T06P10", "nha_pn_like": "CF34-8E5%"},
@@ -186,13 +188,15 @@ EVENT_RULES = [
              "line's text saying 'failed' stays the normal NFF (S)."},
     {"id": "R11_OVERHAUL_AFTER_TIME_NFF",
      "when": "row_type = 'REMOVAL' AND teardown_matched AND NOT removed_with_engine "
-             "AND next_shop_action = 'OVERHAUL' AND confirm_code IN ('TIME', 'NFF')",
+             "AND next_shop_action = 'OVERHAUL' AND confirm_code IN ('TIME', 'NFF') "
+             f"AND NOT lower(coalesce(shop_finding, '')) RLIKE '{_NFF_FINDING_RX}'",
      "event": "F", "status": "FINAL",
      "basis": "part-only removal overhauled by the shop although coded TIME/NFF",
      "decided": "2026-12-03",
      "note": "TIME codes proved unreliable (ECMP removals coded TIME) and most parts have no hard limit. "
              "An overhaul after a removal that was not an engine change = F. Overhauls of units that came "
-             "off with the engine stay S (engine shop visit / soft time)."},
+             "off with the engine stay S (engine shop visit / soft time). Not applied when the shop "
+             "finding says no fault found - that overhaul is shop policy (Exciter UNLAE313, 2026-12-04)."},
     {"id": "R10_TEARDOWN_CODE", "when": "teardown_matched AND confirm_event IS NOT NULL",
      "event": "@confirm", "status": "FINAL", "basis": "teardown confirm_code",
      "decided": "2026-12-01", "note": "Uses CONFIRM_CODE_EVENT_MAP (CONFIRMD/EXCHANGE=F; TIME/O-HAUL/NFF/MOD=S)."},
@@ -313,6 +317,12 @@ EXCLUDED_RECORDS = [
              "AND coalesce(trim(h.nha_pn), '') = '' AND upper(trim(h.reason_category)) = 'FOM'",
      "decided": "2026-12-03",
      "note": "Oil Tank Level Indicator: 65 FOM removals moving records onto the engine assy - not real removals."},
+    # 2017-2019: SCVs on the airframe record moved onto the engine ("Removed to reinstall onto NHA per IMR").
+    {"id": "REPARENT_FOM_SCV",
+     "when": "upper(trim(h.pn)) IN ('4120T05P04', '3291339-4') AND h.transaction_type = 'REMOVE' "
+             "AND coalesce(trim(h.nha_pn), '') = '' AND upper(trim(h.reason_category)) = 'FOM'",
+     "decided": "2026-12-04",
+     "note": "SCV: 56 FOM removals moving records onto the engine assy - not real removals."},
 ]
 
 # ---------------------------------------------------------------------------
@@ -354,13 +364,27 @@ DATA_DECISIONS = [
      "note": "P/Ns confirmed by user per component. ATS P/N 3505953-6 confirmed by user 2026-12-03 "
              "('350593-6' was a typo)."},
     {"id": "ENGINE_FILTER", "applies_to": "all", "decided": "2026-12-01", "status": "DECIDED",
-     "options": "on | off per component", "choice": "on (nha_pn LIKE 'CF34-8E5%'); off for FADEC",
-     "note": "FADEC (and T2 when added) are airframe-mounted."},
-    {"id": "BLANK_NHA_REMOVALS_KEPT", "applies_to": "OIL TANK LEVEL INDICATOR", "decided": "2026-12-03",
+     "options": "on | off per component", "choice": "on (nha_pn LIKE 'CF34-8E5%'); off for FADEC and T2",
+     "note": "FADEC and T2 are airframe components (T2 does not come off with the engine; NHA is not the "
+             "engine) - user-confirmed 2026-12-04."},
+    {"id": "BLANK_NHA_REMOVALS_KEPT", "applies_to": "OIL TANK LEVEL INDICATOR, SCV", "decided": "2026-12-03",
      "status": "DECIDED", "options": "drop all blank-NHA removals | keep real ones, drop FOM cleanups",
      "choice": "keep real ones (scope key keep_blank_nha_removals); FOM cleanups in EXCLUDED_RECORDS",
-     "note": "Oct 2022-Mar 2023 the indicator was on the airframe record; 5 real removals "
-             "(GFUE0348, GFUE0414, GFUE0418, EEDE4153, EEDE4539) would otherwise be lost."},
+     "note": "OTLI: Oct 2022-Mar 2023 the indicator was on the airframe record; 5 real removals "
+             "(GFUE0348, GFUE0414, GFUE0418, EEDE4153, EEDE4539) would otherwise be lost. "
+             "SCV (2026-12-04): GRT28926 2018-08-02 TRBL-UNS removal (repaired at ~2,806 h) kept; "
+             "56 FOM record moves 2017-2019 excluded (REPARENT_FOM_SCV)."},
+    {"id": "NFF_OVERHAUL_IS_SHOP_POLICY", "applies_to": "all", "decided": "2026-12-04", "status": "DECIDED",
+     "options": "F (R11) | S", "choice": "S when the shop finding says no fault found",
+     "note": "Exciter UNLAE313 2025-02-03 (742 h): 'No fault found' but overhauled -> S. SCV GRT41340 "
+             "(code NFF, finding 'N.F.F.', overhauled) is the same pattern - still F, pending review."},
+    {"id": "R12_NOT_CONFIRMED_WORDING", "applies_to": "OIL TANK LEVEL INDICATOR", "decided": "2026-12-04",
+     "status": "DECIDED", "options": "F | S", "choice": "keep F",
+     "note": "OTLI GFUE0414 2023-03-05 (R12) and 2023-06-08 (R08): 'customer reported failure not confirmed' "
+             "- kept F by user decision."},
+    {"id": "PROVISIONAL_F_IN_MAIN_FIT", "applies_to": "all", "decided": "2026-12-04", "status": "DECIDED",
+     "options": "provisional F = F | excluded", "choice": "F in the main fit; sensitivity fit without them",
+     "note": "Conservative. Exciter 19/28, OBS 13/21, T2 10/15, OTLI 13/26 failures are provisional."},
     {"id": "FAILURE_WORDING_EXTENDED", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "original list | + stuck / out of spec / out of tol / did not operate",
      "choice": "extended (_FAILURE_FINDING_RX, used by R08 and R12)",

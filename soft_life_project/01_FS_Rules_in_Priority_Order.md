@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Data as of** | 2026-12-04 (table `qx_ppmtx_gold_component_lives`, rebuilt after commit `c4e0411`) |
+| **Data as of** | 2026-12-04 (table `qx_ppmtx_gold_component_lives`, rebuilt after the 2026-12-04 SCV GRT28926 / Exciter UNLAE313 change) |
 | **Rules source** | `n_archibald_ppmtx_dab/src/ppmtx_gold/component_lives.py` → `EVENT_RULES` |
 | **Rules table** | `subject_maintenanceengineering_test.an_maintenanceengineering_ods.qx_ppmtx_gold_component_lives_rules` (rule_group `1_EVENT_RULE`) |
 | **Scope of this document** | The 20 F/S rules only. Weibull include/exclude choices, hand-excluded records and P/N scope are in `02_Data_Decisions_Affecting_the_Weibull_Fit.md`. |
@@ -19,7 +19,7 @@
 - **FINAL vs PROVISIONAL.** A PROVISIONAL result is a best guess until the shop report is read. Only R03, R09 and R50 give PROVISIONAL results.
 - **"Runner-up"** = the rule that would have decided the row if this rule did not exist (the next rule down that also matches). "None" means no other rule matches: without this rule the row would be unclassified (needs review). When the runner-up gives the **same** F/S, the rule changes only the label or the status, not the fit.
 - **Population short names** used in the counts: ATS, Exciter, FADEC, FMU, Fuel Pump, Leads (black + gray ignition leads), OBS (oil bypass switch), OBV, OTLI (oil tank level indicator), SCV, Seal PRV, T2.
-- **Counts** are for the whole table (2,449 rows = 1,049 removals + 1,400 installed units). "In fit" = rows with `weibull_include = true` after the first-failure-per-life change.
+- **Counts** are for the whole table (2,450 rows = 1,050 removals + 1,400 installed units). "In fit" = rows with `weibull_include = true` after the first-failure-per-life change.
 
 ### Text patterns referred to below (plain-English version)
 
@@ -44,12 +44,12 @@
 | 2 | R01_MANUAL_F_RO_IN_ERP | Manual F: FMU WYGU7839 repair found in ERP | F | 1 | 1 | 1 / 0 | 1 | FMU only |
 | 3 | R02_ECMP_REMOVAL | Removed per an ECMP | F | 6 | 5 | 6 / 0 | 5 | FADEC, SCV, Seal PRV |
 | 4 | R04_ENGINEERING_DIRECTED_REMOVAL | Precautionary / campaign removal | F | 29 | 29 | 29 / 0 | 23 | 8 populations |
-| 5 | R05_REPAIR_FOLLOWED | Shop repaired it afterwards | F | 135 | 113 | 135 / 0 | 108 | 10 populations |
+| 5 | R05_REPAIR_FOLLOWED | Shop repaired it afterwards | F | 136 | 113 | 136 / 0 | 108 | 10 populations |
 | 6 | R07_FAILURE_IN_REMOVAL_REASON | Mechanic described a failure | F | 26 | 26 | 26 / 0 | 25 | 6 populations |
 | 7 | R08_TIME_WITH_FAILURE_FINDING | Coded TIME, but the shop found a failure | F | 24 | 23 | 24 / 0 | 23 | 5 populations |
 | 8 | R09_FAILED_TEST_VS_SHOP_CODE | Failed a functional test, shop coded TIME/NFF | F (prov.) | 3 | 3 | 3 / 0 | 3 | OBS only |
-| 9 | R11_OVERHAUL_AFTER_TIME_NFF | Part-only removal overhauled despite TIME/NFF code | F | 28 | 27 | 28 / 0 | 28 | 4 populations |
-| 10 | R10_TEARDOWN_CODE | Shop teardown confirm code | F or S | 54 | 53 | 34 / 20 | 35 | 10 populations |
+| 9 | R11_OVERHAUL_AFTER_TIME_NFF | Part-only removal overhauled despite TIME/NFF code | F | 27 | 26 | 27 / 0 | 27 | 4 populations |
+| 10 | R10_TEARDOWN_CODE | Shop teardown confirm code | F or S | 55 | 53 | 34 / 21 | 36 | 10 populations |
 | 11 | R12_UNMAPPED_CODE_FAILURE_FINDING | No usable code, but the shop found a failure | F | 23 | 23 | 23 / 0 | 20 | 8 populations |
 | 12 | R13_HEAVY_CHECK_FUNCTIONAL_TEST | Removed for a C-check functional test | S | 7 | 7 | 0 / 7 | 7 | OBS only |
 | 13 | R03_NOT_IN_INVENTORY_EXCHANGED | S/N disappeared from inventory (presumed exchanged) | F (prov.) | 23 | 23 | 23 / 0 | 23 | 10 populations |
@@ -60,9 +60,9 @@
 | 18 | R45_RETURNED_TO_SERVICE_NO_RO | Returned to service from stock, no RO | S | 3 | 3 | 0 / 3 | 2 | Exciter, Fuel Pump |
 | 19 | R31_REMOVED_WITH_ENGINE_NO_FAILURE | Came off with its engine, nothing else known | S | 8 | 8 | 0 / 8 | 8 | Exciter, OTLI |
 | 20 | R50_OPEN_UNSCHED | Unscheduled removal, shop result not back | F (prov.) | 59 | 59 | 59 / 0 | 54 | 11 populations |
-| | **Total** | | | **2,449** | | **406 / 2,043** | **1,956** | |
+| | **Total** | | | **2,450** | | **406 / 2,044** | **1,956** | |
 
-**Coverage check:** every one of the 2,449 rows is caught by a rule (0 rows with no rule). No rule catches 0 rows.
+**Coverage check:** every one of the 2,450 rows is caught by a rule (0 rows with no rule). No rule catches 0 rows.
 
 ---
 
@@ -118,12 +118,13 @@
 
 - **What it does:** If the next shop action after the removal was a **repair** (TSR reset, TSO carried on) → F, whatever the teardown code says.
 - **Why it exists:** You only repair something that is broken. The TIME code proved unreliable. Decided 2026-12-02.
-- **Caught:** 135 rows / 113 units — ATS 7, Exciter 1, FADEC 17, FMU 7, Fuel Pump 15, OBV 32, OTLI 18, SCV 29, Seal PRV 8, T2 1 (all F). 108 in the fit; the other 27 are second or later failures in the same life.
+- **Caught:** 136 rows / 113 units — ATS 7, Exciter 1, FADEC 17, FMU 7, Fuel Pump 15, OBV 32, OTLI 18, SCV 30, Seal PRV 8, T2 1 (all F). 108 in the fit; the other 28 are second or later failures in the same life.
 
 | Component | P/N | S/N | Removed | TSO h | Key text | Rule says | Runner-up says |
 |---|---|---|---|---|---|---|---|
 | FADEC | 4120T00P60 | LMDBG234 | 2024-02-29 | 11,986 | Code TIME, category SCHD; next shop action REPAIR | F | **R10 → S** (TIME) |
 | SCV | 4120T05P04 | GRT42270 | 2020-08-06 | 4,327 | Removed the same day as an L/R INTERCHG swap; repaired (came back as 3291339-4) | F | R40 → F |
+| SCV | 4120T05P04 | GRT28926 | 2018-08-02 | 2,806 | Troubleshooting, unscheduled; recorded on the airframe (blank assembly) but a real removal; repaired, reinstalled 2019 | F | R40 → F (expected: unscheduled + shop work; not audited) |
 
 - **Effect on F/S:** changes 16 rows from S to F (7 against R10 TIME/NFF codes, 9 against R30 scheduled-with-engine).
 
@@ -153,7 +154,7 @@
 | FADEC | 4120T00P60 | LMDBG023 | 2023-05-28 | 15,523 | TIME; "Faulty ECMs (U38)"; reason "repeated posting of maintenance messages" | F | **R10 → S** |
 
 - **Effect on F/S:** changes 3 rows from S to F (vs R10). The other 21 would be F via R11.
-- ⚠ **Possible false positive — please review:** OTLI GFUE0414 (2023-06-08, TSO 168 h). Code TIME; shop finding "Customer reported **failure not confirmed** as indicated". R08 says F because of the word "failure". R08 does **not** check "shop said NFF" (R07 and R12 do). Without R08 this row would be S (R10).
+- ⚠ **Possible false positive — reviewed 2026-12-04, kept as F:** OTLI GFUE0414 (2023-06-08, TSO 168 h). Code TIME; shop finding "Customer reported **failure not confirmed** as indicated". R08 says F because of the word "failure". R08 does **not** check "shop said NFF" (R07 and R12 do). Without R08 this row would be S (R10). The user decided to keep it (and the 2023-03-05 R12 row with the same wording) as F.
 
 ### Priority 8 — R09_FAILED_TEST_VS_SHOP_CODE — Failed a functional test, but the shop coded TIME/NFF
 
@@ -172,17 +173,18 @@
 
 ### Priority 9 — R11_OVERHAUL_AFTER_TIME_NFF — Part-only removal overhauled despite a TIME/NFF code
 
-- **What it does:** → F when the part came off **by itself** (not with its engine), the code is TIME or NFF, and the shop then **overhauled** it.
-- **Why it exists:** TIME codes proved unreliable (ECMP removals were coded TIME). A part-only removal that ends in an overhaul means something was wrong. Overhauls of units that came off **with the engine** stay S (engine shop visit / soft time). Decided 2026-12-03 ("a time reset is not a trump").
-- **Caught:** 28 rows / 27 units — Exciter 2, Fuel Pump 4, SCV 2, Seal PRV 20 (all F).
+- **What it does:** → F when the part came off **by itself** (not with its engine), the code is TIME or NFF, and the shop then **overhauled** it. **Not applied** when the shop finding contains no-fault-found words (that overhaul is shop policy, not a failure).
+- **Why it exists:** TIME codes proved unreliable (ECMP removals were coded TIME). A part-only removal that ends in an overhaul means something was wrong. Overhauls of units that came off **with the engine** stay S (engine shop visit / soft time). Decided 2026-12-03 ("a time reset is not a trump"). The NFF-finding exception was added 2026-12-04 after Exciter UNLAE313.
+- **Caught:** 27 rows / 26 units — Exciter 1, Fuel Pump 4, SCV 2, Seal PRV 20 (all F).
 
 | Component | P/N | S/N | Removed | TSO h | Key text | Rule says | Runner-up says |
 |---|---|---|---|---|---|---|---|
 | Fuel Pump | 829500-9 | ATC57576 | 2025-10-04 | 17,054 | Category INOP; code TIME; no finding text; overhauled | F | **R10 → S** |
-| Exciter | 10-631045-3 | UNLAE313 | 2025-02-03 | 742 | Code TIME; shop: "Fault not confirmed. No fault found."; overhauled | F | **R10 → S** |
+| Seal PRV | 421645-2 | WCP5060P | 2023-10-23 | 2,710 | Category INST; code TIME; no finding text; overhauled | F | **R10 → S** |
 
-- **Effect on F/S:** changes all 28 rows from S to F.
-- ⚠ **Worth a look:** UNLAE313 says "No fault found", but R11 calls it F because it was overhauled at 742 h. Is an overhaul after an NFF a failure, or a shop policy (e.g. overhaul on any return)?
+- **Effect on F/S:** changes all 27 rows from S to F.
+- **Not caught (exception):** Exciter UNLAE313 (2025-02-03, 742 h): code TIME, shop "Fault not confirmed. No fault found.", overhauled → now **S via R10** (user decision 2026-12-04: overhaul after NFF = shop policy).
+- ⚠ **Same pattern, still F:** SCV GRT41340 (2020-12-24, 5,611 h): code NFF, finding "N.F.F.", overhauled. "N.F.F." is not in the no-fault-found word list, so R11 still calls it F. Decide whether it should also be S.
 
 ### Priority 10 — R10_TEARDOWN_CODE — Shop teardown confirm code
 
@@ -357,7 +359,7 @@ R04, R07 and R20 (wherever another rule matches, it gives the same F/S). They ar
 | Winner | Runner-up | Rows | Effect of the order |
 |---|---|---|---|
 | R30 Scheduled with engine (S) | R40 Shop work (F) | 105 | Engine-change units overhauled at the shop visit stay S — deliberate. |
-| R11 Overhaul after TIME/NFF (F) | R10 Code (S) | 28 | The TIME/NFF code is overridden by the overhaul. |
+| R11 Overhaul after TIME/NFF (F) | R10 Code (S) | 27 | The TIME/NFF code is overridden by the overhaul. |
 | R05 Repair (F) | R30 Scheduled (S) / R10 Code (S) | 9 / 7 | A repair beats the category or the code. |
 | R31 With engine (S) | R50 Open (F) | 8 | An engine removal is not counted as a part failure. |
 | R13 C-check test (S) | R50 Open (F) / R03 (F) | 6 / 1 | Functional-test removals are not counted as failures. |
@@ -397,7 +399,7 @@ NO_TEARDOWN_REASON_EVENT_MAP = SCHD→S, INST→S, LIFE→S, SRVCABLE→S
 | 6 | R07 | `row_type = 'REMOVAL' AND lower(removal_reason) RLIKE _FAILURE_REMOVAL_REASON_RX AND NOT _SHOP_SAID_NFF AND next_shop_action <> 'NO_TIME_RESET'` | F | FINAL |
 | 7 | R08 | `teardown_matched AND confirm_code = 'TIME' AND lower(shop_finding) RLIKE _FAILURE_FINDING_RX` | F | FINAL |
 | 8 | R09 | `teardown_matched AND ((confirm_code = 'TIME' AND lower(removal_reason) RLIKE _FAILED_TEST_RX) OR (confirm_code = 'NFF' AND lower(shop_finding) RLIKE _FAILED_TEST_RX))` | F | PROVISIONAL |
-| 9 | R11 | `row_type = 'REMOVAL' AND teardown_matched AND NOT removed_with_engine AND next_shop_action = 'OVERHAUL' AND confirm_code IN ('TIME','NFF')` | F | FINAL |
+| 9 | R11 | `row_type = 'REMOVAL' AND teardown_matched AND NOT removed_with_engine AND next_shop_action = 'OVERHAUL' AND confirm_code IN ('TIME','NFF') AND NOT lower(shop_finding) RLIKE <no-fault-found words>` | F | FINAL |
 | 10 | R10 | `teardown_matched AND confirm_event IS NOT NULL` | CONFIRM map | FINAL |
 | 11 | R12 | `teardown_matched AND confirm_event IS NULL AND lower(shop_finding) RLIKE _FAILURE_FINDING_RX AND NOT _SHOP_SAID_NFF` | F | FINAL |
 | 12 | R13 | `row_type = 'REMOVAL' AND NOT removed_with_engine AND (lower(removal_reason) RLIKE _FUNC_TEST_DUE_RX OR (wo_category RLIKE '^C[0-9]* CHECK' AND trim(removal_reason) = '')) AND NOT lower(removal_reason) RLIKE _FAILED_TEST_RX` | S | FINAL |

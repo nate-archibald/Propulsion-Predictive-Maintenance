@@ -4,9 +4,10 @@
 
 | | |
 |---|---|
-| **Data as of** | 2026-12-04 (table `qx_ppmtx_gold_component_lives`, rebuilt after commit `c4e0411`) |
+| **Data as of** | 2026-12-04 (table `qx_ppmtx_gold_component_lives`, rebuilt after the 2026-12-04 SCV GRT28926 / Exciter UNLAE313 change) |
 | **Decision source** | `DATA_DECISIONS`, `EXCLUDED_RECORDS`, `WEIBULL_PN_SCOPE` and switches in `n_archibald_ppmtx_dab/src/ppmtx_gold/component_lives.py`; Copilot chat sessions of 2026-11-30 → 2026-12-04 |
 | **Decided by** | Nathan Archibald (QX reliability engineering), unless marked *assumed* (proposed by Copilot, not yet confirmed) |
+| **Why these 12 parts** | Leadership's list of the propulsion parts with the most impact on the budget. Only 3 have a soft time today. |
 | **Companion document** | `01_FS_Rules_in_Priority_Order.md` (how each removal becomes F or S) |
 | **Kept in sync** | Hand-written. Ask Copilot to "refresh the soft life project docs" after a change. |
 
@@ -103,7 +104,7 @@ Status key: **Decided** = confirmed by you. **Applied** = decided and live in th
 | **Chosen** | **(B).** Each life feeds exactly one row: its **first F**, or, if it never failed, its last row (removal or still installed). Later rows → `AFTER_FIRST_F_IN_LIFE`; earlier non-failure rows of a life that later fails → `BEFORE_FIRST_F_IN_LIFE`. |
 | **Why** | The soft time is for units in their original life with no prior failures, which is the case for most units considered for removal. After the first failure, the remaining life measures repair quality, not wear-out. A quick repeat failure is most likely a shop issue. Counting repeats would add many short lives and drag the soft time down. Repeat failures stay in the table for a separate TSR "repair quality" view. |
 | **Decided** | Option chosen 2026-12-03; applied 2026-12-04 (commit `c4e0411`) · **Applied** |
-| **Effect** | **158 rows** left out — FADEC 29, OBV 35, SCV 31, OTLI 21, Fuel Pump 15, Seal PRV 8, ATS 7, FMU 7, OBS 2, T2 2, Exciter 1, Leads 0. Of those, **41 are repeat failures** (OTLI 13, OBV 12, SCV 9, FADEC 3, Fuel Pump 3, Seal PRV 1); the rest are S rows after a first F. Failures: 406 in the table → 361 in the fit (the other 4 are 100K-age failures, B13). |
+| **Effect** | **159 rows** left out — FADEC 29, OBV 35, SCV 32, OTLI 21, Fuel Pump 15, Seal PRV 8, ATS 7, FMU 7, OBS 2, T2 2, Exciter 1, Leads 0. Of those, **42 are repeat failures** (OTLI 13, OBV 12, SCV 10, FADEC 3, Fuel Pump 3, Seal PRV 1); the rest are S rows after a first F. Failures: 406 in the table → 360 in the fit (the other 4 are 100K-age failures, B13). |
 
 ### B3 — Units repaired before TRAX history began (`PRIOR_REPAIR_IN_LIFE`)
 
@@ -133,7 +134,7 @@ Status key: **Decided** = confirmed by you. **Applied** = decided and live in th
 |---|---|
 | **Question** | Which TRAX P/Ns belong to each of the 12 components? |
 | **Chosen** | The list in `WEIBULL_PN_SCOPE` (31 P/Ns), confirmed by you per component. ATS P/N is 3505953-6 ("350593-6" was a typo). |
-| **Left out on purpose** | • **Q400 look-alikes** (next-higher assembly 3121627-01): oil bypass switch 3122428-03 (956 removals) and FMU 819800-x (719 removals).<br>• **Alternates with no TRAX history** (0 records): R-7910-1-0000 (OTLI), R-7721-5-0003 (T2), 4060T64P03 (OBS), 4123T61P01 / 421645 / 4126T95P06 (Seal PRV), 4120T00P50 / 111E9320G51 (FADEC). |
+| **Left out on purpose** | • **Q400 look-alikes** (next-higher assembly 3121627-01): oil bypass switch 3122428-03 (956 removals) and FMU 819800-x (719 removals; confirmed out of scope 2026-12-04).<br>• **Alternates with no TRAX history** (0 records): R-7910-1-0000 (OTLI), R-7721-5-0003 (T2), 4060T64P03 (OBS), 4123T61P01 / 421645 / 4126T95P06 (Seal PRV), 4120T00P50 / 111E9320G51 (FADEC). |
 | **Decided** | 2026-12-01 → 2026-12-03 · **Decided** |
 | **Effect** | Those P/Ns never enter the table. The alternates remove 0 rows; the Q400 parts remove 1,675 removals that are not E175 data. |
 
@@ -142,20 +143,20 @@ Status key: **Decided** = confirmed by you. **Applied** = decided and live in th
 | | |
 |---|---|
 | **Question** | Removals of in-scope P/Ns can be recorded against other assemblies or the airframe. Which count? |
-| **Chosen** | Only removals whose next-higher assembly is a CF34-8E5 engine (`nha_pn LIKE 'CF34-8E5%'`). **No filter** for FADEC and T2 (airframe-mounted). **OTLI** also keeps removals with a blank assembly (B7). |
+| **Chosen** | Only removals whose next-higher assembly is a CF34-8E5 engine (`nha_pn LIKE 'CF34-8E5%'`). **No filter** for FADEC and T2: both are airframe components (T2 is a propulsion-team part but does not come off with the engine, and its next-higher assembly is not the engine). **OTLI and SCV** also keep real removals with a blank assembly (B7). |
 | **Why** | Keeps the fit to the E175 engine position. |
-| **Decided** | 2026-12-01 · **Applied** |
-| **Effect** | **SCV: 57 removals dropped** (blank assembly): 56 are 2017–2019 "Removed to reinstall onto NHA" FOM record moves, but **1 is a real unscheduled removal** — GRT28926, 629QX, 2018-08-02, TRBL-UNS. ⚠ See Part D. All other components: 0. |
+| **Decided** | 2026-12-01; T2 reasoning confirmed 2026-12-04 · **Applied** |
+| **Effect** | 0 removals dropped by the filter today. SCV's 57 blank-assembly removals are handled by B7 instead (56 record moves excluded, 1 real removal kept). |
 
-### B7 — OTLI removals recorded on the airframe (blank assembly)
+### B7 — OTLI and SCV removals recorded on the airframe (blank assembly)
 
 | | |
 |---|---|
-| **Question** | From Oct 2022 to Mar 2023 oil tank level indicators sat on the airframe record. Keep those removals? |
-| **Chosen** | Keep real removals; drop the 65 FOM "re-parenting" records ("Part should be installed on engine assy"). |
-| **Why** | 5 real removals (GFUE0348, GFUE0414, GFUE0418, EEDE4153, EEDE4539) would otherwise be lost; the FOM rows are record moves, not removals. |
-| **Decided** | 2026-12-03 · **Applied** |
-| **Effect** | OTLI: 65 removals dropped (hand-excluded `REPARENT_FOM_4121T65P02`). |
+| **Question** | Some units sat on the airframe record instead of the engine: OTLI from Oct 2022 to Mar 2023, SCV from 2017 to 2019. Keep their removals? |
+| **Chosen** | Keep real removals; drop the FOM "re-parenting" records (record moves onto the engine assembly): OTLI 65, SCV 56. |
+| **Why** | The FOM rows are record moves, not removals. Real removals would otherwise be lost: OTLI 5 (GFUE0348, GFUE0414, GFUE0418, EEDE4153, EEDE4539) and SCV 1. The SCV one is **GRT28926** (629QX, 2018-08-02, troubleshooting, unscheduled), removed at 2,806 h and repaired. It is now that life's first failure, replacing the 2025-03-05 failure at 16,416 h. |
+| **Decided** | OTLI 2026-12-03; SCV 2026-12-04 · **Applied** |
+| **Effect** | OTLI: 65 removals dropped (`REPARENT_FOM_4121T65P02`). SCV: 56 dropped (`REPARENT_FOM_SCV`), 1 added. |
 
 ### B8 — Hand-excluded FADEC records
 
@@ -233,6 +234,8 @@ Status key: **Decided** = confirmed by you. **Applied** = decided and live in th
 | EXCHANGE code | **F** (the shop returned a different unit because a fault was found) | 2026-12-01 | R10 |
 | Repair | **Always F**, whatever the code | 2026-12-02 | R05 |
 | TIME code | Not trusted on its own: TIME + failure finding = F; part-only removal later overhauled = F; engine-change units overhauled at the shop visit stay S | 2026-12-02/03 | R08, R11 |
+| Overhaul after the shop found no fault | **S**: the overhaul was shop policy, not a failure (Exciter UNLAE313, 742 h). SCV GRT41340 ("N.F.F.") is the same pattern but still F (to review). | 2026-12-04 | R11 exception |
+| "Customer reported failure not confirmed" | **Kept F** (OTLI GFUE0414, 2023-03-05 and 2023-06-08) | 2026-12-04 | R08, R12 |
 | ECMP / precautionary / "SEAL PRV R/R" | **F** (poor performance, engineering-directed) | 2026-12-02 | R02, R04 |
 | FADEC ECM annealing (no TSR reset) | **S** (not a repair) | 2026-12-02 | R15 |
 | Damage | In operation = **F**; shop/transit damage = S (decided on SCV GRT61372) | 2026-12-03 | R07, R12 |
@@ -265,7 +268,8 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 | | |
 |---|---|
 | **Chosen** | Provisional F is used as F; a sensitivity fit excludes them. Results flip automatically once the shop data arrives in TRAX, or when you record a verified result (verify queue, to-do). |
-| **Decided** | *Assumed* (Copilot default; never explicitly confirmed) ⚠ |
+| **Why** | Conservative: if some turn out to be NFF, the soft time comes out slightly short, never too long. The "excluded" fit shows how much a population depends on unconfirmed failures; this matters most where they are a large share (Exciter 19 of 28 F, OBS 13/21, T2 10/15, OTLI 13/26). |
+| **Decided** | 2026-12-04 · **Decided** |
 | **Effect** | 0 removed. In the fit: 80 provisional F — Exciter 19, OBS 13, OTLI 13, T2 10, Seal PRV 8, Fuel Pump 5, Leads 3, SCV 3, ATS 2, FMU 2, OBV 2. |
 
 ### B19 — Shop-report verify queue
@@ -322,7 +326,7 @@ Read left to right: TRAX removals → the lives table → the fit. Each row adds
 | Population | TRAX removals (in-scope P/Ns) | − Hand-excluded records (B7, B8) | − Engine filter (B6) | = Lives removals | + Installed | = Table rows | − Reinstalled, not a life end (B14) | − 100K age (B13) | − After/before first F (B2) | = **In fit** | F / S in fit |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | ATS | 97 | 0 | 0 | 97 | 100 | 197 | 58 | 2 | 7 | **130** | 31 / 99 |
-| Exciter | 164 | 0 | 0 | 164 | 200 | 364 | 23 | 0 | 1 | **340** | 28 / 312 |
+| Exciter | 164 | 0 | 0 | 164 | 200 | 364 | 23 | 0 | 1 | **340** | 27 / 313 |
 | FADEC | 64 | 5 | 0 | 59 | 100 | 159 | 23 | 0 | 29 | **107** | 27 / 80 |
 | FMU | 74 | 0 | 0 | 74 | 100 | 174 | 55 | 1 | 7 | **111** | 11 / 100 |
 | Fuel Pump | 107 | 0 | 0 | 107 | 100 | 207 | 37 | 1 | 15 | **154** | 39 / 115 |
@@ -330,19 +334,20 @@ Read left to right: TRAX removals → the lives table → the fit. Each row adds
 | OBV | 106 | 0 | 0 | 106 | 100 | 206 | 5 | 3 | 35 | **163** | 31 / 132 |
 | Oil Bypass Switch | 41 | 0 | 0 | 41 | 100 | 141 | 2 | 9 | 2 | **128** | 21 / 107 |
 | Oil Tank Level Ind. | 151 | 65 | 0 | 86 | 100 | 186 | 8 | 1 | 21 | **156** | 26 / 130 |
-| SCV | 173 | 0 | 57 | 116 | 100 | 216 | 44 | 7 | 31 | **134** | 39 / 95 |
+| SCV | 173 | 56 | 0 | 117 | 100 | 217 | 44 | 7 | 32 | **134** | 39 / 95 |
 | Seal PRV | 154 | 0 | 0 | 154 | 100 | 254 | 34 | 0 | 8 | **212** | 89 / 123 |
 | T2 Sensor | 23 | 0 | 0 | 23 | 100 | 123 | 8 | 2 | 2 | **111** | 15 / 96 |
-| **Total** | **1,176** | **70** | **57** | **1,049** | **1,400** | **2,449** | **297** | **38** | **158** | **1,956** | **361 / 1,595** |
+| **Total** | **1,176** | **126** | **0** | **1,050** | **1,400** | **2,450** | **297** | **38** | **159** | **1,956** | **360 / 1,596** |
 
 Notes:
 - **"Installed"** = 100 per population (50 aircraft, 100 engines); Exciter and Leads have 2 per engine.
 - **Exclusion order.** When a row has several reasons, it is counted under the first one, in column order. Example: 3 UNKNOWN_100K rows (ATS 2, SCV 1) are counted under "Reinstalled".
 - **Not in the table at all** (P/N scope, B5): Q400 oil bypass switch 3122428-03 (956 removals) and Q400 FMU 819800-x (719 removals). Alternate P/Ns with zero TRAX records remove nothing.
-- **SCV engine filter, 57 rows:** 56 FOM record moves (2017–2019) + 1 real removal, GRT28926 (see Part D).
+- **Engine filter:** drops 0 removals today. SCV's blank-assembly removals are handled in B7 (56 record moves hand-excluded, GRT28926 kept).
 - **Hand-excluded removals:**
   - FADEC 5: 4 × 111E9320G61 duplicate FOM + 1 × LMDAG949 swap. The 4 duplicate INT/INST records are also dropped, but they are not removals.
   - OTLI 65: FOM re-parenting.
+  - SCV 56: FOM re-parenting (2017–2019).
 
 ### C2 — Kept in the fit but flagged (run with/without)
 
@@ -368,18 +373,24 @@ Ignition Leads have only **4 failures** in the fit, and FMU only **11**. A Weibu
 
 ---
 
-## Part D — Items that need your input
+## Part D — Open items
 
-Reasoning or confirmation is missing for these items. Please supply it rather than letting me guess.
+### Answered 2026-12-04
+
+| # | Item | Answer |
+|---|---|---|
+| D1 | Why these 12 components | Leadership's list of the propulsion parts with the most impact on the budget. Only 3 of them have a soft time today, which is why the project exists. |
+| D3 | SCV GRT28926 (2018 removal dropped by the engine filter) | Include it → B7. |
+| D4 | Provisional F = F in the main fit | Yes, with an "excluded" sensitivity fit → B18. |
+| D6 | Q400 FMU 819800-x | Not in scope → B5. |
+| D7 | OTLI GFUE0414 "failure not confirmed" | Keep as F → B15. |
+| D8 | Exciter UNLAE313 NFF but overhauled | S (shop policy) → B15. |
+| D9 | FADEC and T2 engine filter | Both are airframe components → B6. |
+
+### Still open
 
 | # | Item | What I need |
 |---|---|---|
-| D1 | **Why these 12 components** were chosen | The selection reason (cost, removals, reliability programme list…). Not in the code or chat. |
-| D2 | **Existing soft times** other than Fuel Pump (20,000 h) | Current soft time (and its unit) per component, to compare against the fits. |
-| D3 | **SCV GRT28926, 629QX, 2018-08-02, TRBL-UNS** — a real unscheduled removal dropped by the engine filter (the SCV was on the airframe record) | Keep it out, or treat SCV like OTLI: keep real blank-assembly removals and hand-exclude the 56 FOM record moves? This would be a population change, so it needs your approval. |
-| D4 | **Provisional F = F in the main fit** (B18) | Confirm, or make "provisional excluded" the main fit. |
+| D2 | **Existing soft times** | Which 3 components have one, and the value and unit for each. Fuel Pump = 20,000 h is known. |
 | D5 | **Engineering tolerances** (B22) | Confirm 1 h / 50 h / 5 cycles / 100 h are acceptable. |
-| D6 | **Q400 FMU 819800-x** left out | Confirm it is the Q400 FMU (same next-higher assembly 3121627-01 as the Q400 oil bypass switch 3122428-03). |
-| D7 | **OTLI GFUE0414** (2023-06-08, TSO 168 h): R08 calls it F, but the shop wrote "failure **not** confirmed" | F or S? Should R08 skip rows where the shop said NFF (like R07/R12)? |
-| D8 | **Exciter UNLAE313** (742 h): NFF but overhauled → F by R11 | Is an overhaul after an NFF a failure, or a shop policy? |
-| D9 | **Why FADEC and T2 have no engine filter** | The code says "airframe-mounted"; confirm for T2 (the decision entry mentions FADEC only). |
+| D10 | **SCV GRT41340** (2020-12-24, 5,611 h): code NFF, finding "N.F.F.", overhauled | Same pattern as UNLAE313, but still F because "N.F.F." is not in the no-fault-found word list. S or F? |
