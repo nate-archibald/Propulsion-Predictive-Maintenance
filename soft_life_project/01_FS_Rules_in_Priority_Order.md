@@ -254,6 +254,7 @@
 | FMU | 8061-926 | WYGL2904 | 2025-09-09 | 16,424 | Category SCHD, came off with engine; not in inventory | F (prov.) | **R30 â†’ S** |
 
 - **Effect on F/S:** changes 2 rows from S to F (vs R30).
+- **Split 2026-12-10 (user-approved):** new rule **R03_EXCHANGED_FAULT_FOUND** runs just before R03 with the same condition plus RO `fault_found = YES` and gives **F, FINAL**. Exchanged units never come back, so no shop report will exist. It caught 15 rows: UNLAA552, APFN0992, APFN5499, APFT9155, EEDE4153, GRT26363, WCP5062P, WCP5118P, WCP5219P, WCP5385P, AUTD5806, AUTD6172, AUTD6183, AUTD6190, AUTD6312. R03 (provisional) keeps 8: 5 with RO fault_found = NO (GRT29511, UNLAD290, AUTD5920, AUTD6215, AUTD6235) and 3 with no RO (WYGL2904, ACT57718, PFBCCN98). No F/S change.
 
 ### Priority 14 â€” R15_UNABLE_TO_DUPLICATE â€” Shop could not reproduce the fault
 

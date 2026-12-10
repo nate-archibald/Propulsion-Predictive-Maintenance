@@ -271,6 +271,15 @@ EVENT_RULES = [
              "'functional test/check due' text, or a C-check WO (qx_trax_wo.wo_category) with a blank reason - "
              "a described defect found at a C-check (e.g. 'exciter box swelled') is NOT scheduled. Failure "
              "evidence (R05/R07/R08/R09/R10/R12) ranks higher."},
+    {"id": "R03_EXCHANGED_FAULT_FOUND",
+     "when": f"row_type = 'REMOVAL' AND sn_not_in_inventory AND is_last_removal AND NOT sn RLIKE '{_PLACEHOLDER_SN_RX}' "
+             "AND upper(coalesce(ro_fault_found, '')) = 'YES'",
+     "event": "F", "status": "FINAL",
+     "basis": "S/N gone from ERP inventory (exchanged/scrapped) and the RO says fault found",
+     "decided": "2026-12-10",
+     "note": "User-approved 2026-12-10: exchanged units never come back, so no shop report will exist. "
+             "RO fault_found = YES (with RO converted to an exchange, scrapped, or warranty) is enough for a "
+             "final F. RO fault_found = NO stays R03 provisional."},
     {"id": "R03_NOT_IN_INVENTORY_EXCHANGED",
      "when": f"row_type = 'REMOVAL' AND sn_not_in_inventory AND is_last_removal AND NOT sn RLIKE '{_PLACEHOLDER_SN_RX}'",
      "event": "F", "status": "PROVISIONAL",
