@@ -141,15 +141,60 @@ _PLACEHOLDER_SN_RX = ("^(([0-9][0-9][0-9](QX|MK)|9[0-9][0-9][0-9][0-9][0-9])(LH|
 _SHOP_SAID_NFF = (f"(coalesce(confirm_code, '') = 'NFF' OR lower(coalesce(shop_finding, '')) "
                   f"RLIKE '{_NFF_FINDING_RX}')")
 
+# ---------------------------------------------------------------------------
+# VERIFIED RESULTS - F/S decided by the engineer from the shop report / RO / RSB tag.
+# Top priority (rules R01_VERIFIED_F / R01_VERIFIED_S): beats every other rule, clears the
+# review flags, and survives the daily rebuild. One line per removal (S/N + removal date).
+# ---------------------------------------------------------------------------
+VERIFIED_RESULTS = [
+    {"sn": "WYGU7839", "event_date": "2026-07-12", "event": "F", "verified": "2026-12-02",
+     "source": "ERP repair RO", "note": "FMU: TRAX teardown blank/UNKNOWN; ERP shows a repair RO."},
+    {"sn": "ABP0159E", "event_date": "2026-02-24", "event": "F", "verified": "2026-12-10",
+     "source": "outgoing RO 677164", "note": "Oil tank level indicator: no teardown report found, only the "
+                                             "outgoing RO - treated as F."},
+    {"sn": "AUTD6735", "event_date": "2026-05-05", "event": "S", "verified": "2026-12-10",
+     "source": "RSB1875481", "note": "T2 sensor: RSB tag = passed the SOS program, returned to stock."},
+    {"sn": "AUTD6738", "event_date": "2026-10-21", "event": "S", "verified": "2026-12-10",
+     "source": "RSB B#1821216", "note": "T2 sensor: RSB tag = passed the SOS program, returned to stock."},
+    {"sn": "WYGW3476", "event_date": "2026-06-02", "event": "F", "verified": "2026-12-10",
+     "source": "RO 683208 shop report", "note": "FMU: fault confirmed, repaired."},
+    {"sn": "ABP0184E", "event_date": "2025-10-20", "event": "F", "verified": "2026-12-10",
+     "source": "RO 669050 shop report", "note": "Oil tank level indicator: push-button switch faulty, repaired."},
+    {"sn": "6140P", "event_date": "2026-07-11", "event": "F", "verified": "2026-12-10",
+     "source": "RO 684684 shop report", "note": "Seal PRV: failed functional test, worn parts, overhauled."},
+    {"sn": "WCP5430P", "event_date": "2026-08-23", "event": "F", "verified": "2026-12-10",
+     "source": "RO 687151 shop report", "note": "Seal PRV: failed test, worn parts, overhauled. Customer-induced "
+                                                "stripped inserts noted, but removed for high oil consumption."},
+    {"sn": "PFBCER27", "event_date": "2026-09-02", "event": "F", "verified": "2026-12-10",
+     "source": "RO 687800 shop report", "note": "OBV: failed LVDT calibration test, repaired."},
+    {"sn": "UNLCB673", "event_date": "2026-10-01", "event": "S", "verified": "2026-12-10",
+     "source": "RO 689564 shop report", "note": "Exciter: no fault found, test only."},
+    {"sn": "APFT2068", "event_date": "2026-01-06", "event": "S", "verified": "2026-12-10",
+     "source": "RO 672876 shop report", "note": "Oil bypass switch: could not duplicate, bench tested good."},
+    {"sn": "APFR9048", "event_date": "2026-03-20", "event": "S", "verified": "2026-12-10",
+     "source": "RO 678016 shop report", "note": "Oil bypass switch: removed for due functional check, tested good."},
+    {"sn": "APFP5161", "event_date": "2026-10-06", "event": "S", "verified": "2026-12-10",
+     "source": "RO 689729 shop report", "note": "Oil bypass switch: could not duplicate failed check, tested good."},
+]
+
+
+def _verified_when(event):
+    keys = [f"(sn = '{v['sn']}' AND event_date = DATE'{v['event_date']}')"
+            for v in VERIFIED_RESULTS if v["event"] == event]
+    return "row_type = 'REMOVAL' AND (" + (" OR ".join(keys) or "false") + ")"
+
+
 # Each rule: id, when (SQL), event, status, basis (row text), decided (date), note (rationale).
 EVENT_RULES = [
     {"id": "R00_INSTALLED", "when": "row_type = 'INSTALLED'",
      "event": "S", "status": "FINAL", "basis": "still installed",
      "decided": "2026-11-30", "note": "Weibull convention: a unit still flying is a suspension at its current age."},
-    {"id": "R01_MANUAL_F_RO_IN_ERP",
-     "when": "row_type = 'REMOVAL' AND sn = 'WYGU7839' AND event_date = DATE'2026-07-12'",
-     "event": "F", "status": "FINAL", "basis": "manual: repaired under an RO found in ERP",
-     "decided": "2026-12-02", "note": "FMU WYGU7839: TRAX teardown blank/UNKNOWN; ERP shows a repair RO."},
+    {"id": "R01_VERIFIED_F", "when": _verified_when("F"),
+     "event": "F", "status": "FINAL", "basis": "verified by engineer (see VERIFIED_RESULTS)",
+     "decided": "2026-12-10", "note": "Manual F from the shop report / RO. Edit VERIFIED_RESULTS to add rows."},
+    {"id": "R01_VERIFIED_S", "when": _verified_when("S"),
+     "event": "S", "status": "FINAL", "basis": "verified by engineer (see VERIFIED_RESULTS)",
+     "decided": "2026-12-10", "note": "Manual S from the shop report / RSB tag. Edit VERIFIED_RESULTS to add rows."},
     {"id": "R02_ECMP_REMOVAL",
      "when": "row_type = 'REMOVAL' AND upper(coalesce(removal_reason, '')) LIKE '%ECMP%'",
      "event": "F", "status": "FINAL", "basis": "removed per ECMP (engineering-directed, poor performance)",
@@ -1135,8 +1180,8 @@ FROM final
         scope_vals=scope_vals, code_vals=code_vals, reason_vals=reason_vals,
         ovr_vals=ovr_vals, excluded_filter=excluded_filter,
         event_seen_when=EVENT_SEEN_F_WHEN,
-        tdr_verify_expr="nullif(concat_ws(', ', " + ", ".join(
-            f"CASE WHEN {v['when']} THEN {_q(v['id'])} END" for v in TDR_VERIFY_RULES) + "), '')",
+        tdr_verify_expr="CASE WHEN event_rule LIKE 'R01_VERIFIED%' THEN NULL ELSE nullif(concat_ws(', ', " + ", ".join(
+            f"CASE WHEN {v['when']} THEN {_q(v['id'])} END" for v in TDR_VERIFY_RULES) + "), '') END",
         gold=gold_ns, silver=silver_ns, bronze=bronze_ns,
         reset_tol=_RESET_TOL_HRS, live_tol=_LIVE_TSO_TOL_HRS, cyc_tol=_CYC_TOL,
         placeholder_rx=_PLACEHOLDER_SN_RX, age_tol=_AGE_GAP_TOL_HRS,
