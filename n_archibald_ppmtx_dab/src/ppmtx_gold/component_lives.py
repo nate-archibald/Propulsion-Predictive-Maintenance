@@ -1,4 +1,4 @@
-"""Component "lives" dataset for CF34-8E5 soft-time (Weibull) analysis.
+﻿"""Component "lives" dataset for CF34-8E5 soft-time (Weibull) analysis.
 
 Grain: one row per REMOVAL event + one row per currently INSTALLED unit, for the
 P/Ns in WEIBULL_PN_SCOPE. Each row carries the age at the end of the observation
@@ -104,12 +104,11 @@ NON_ENGINE_SCHEDULED_IS_UNSCHEDULED = True
 # weibull_include = false. Set False to feed them to the fit as-is.
 EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True
 
-# SETTING (decided 2026-12-10): provisional removals newer than this many days are usually still in
-# the shop (outgoing RO, no report yet). They stay in the table but weibull_include = false and they
-# are left off the review list; they come back automatically once older than the window.
-RECENT_IN_SHOP_DAYS = 60
-_RECENT_IN_SHOP_WHEN = (f"row_type = 'REMOVAL' AND event_status = 'PROVISIONAL' "
-                        f"AND event_date > date_sub(current_date(), {RECENT_IN_SHOP_DAYS})")
+# SETTING (decided 2026-12-10): a provisional removal whose unit TRAX still shows as out for repair
+# (pn_inventory_detail.qty_in_repair > 0 = ERP orange wrench icon, latest removal only) has no shop
+# result yet. It stays in the table but weibull_include = false and it is left off the review list;
+# it comes back automatically when TRAX receives the unit back. Replaces the 60-day window.
+_IN_REPAIR_WHEN = "row_type = 'REMOVAL' AND event_status = 'PROVISIONAL' AND in_repair_now"
 
 # ---------------------------------------------------------------------------
 # F/S RULES - ordered, first match wins. Rows matching no rule get event NULL +
@@ -802,7 +801,7 @@ inv_ev AS (
 inv_all AS (
   SELECT s.component, upper(trim(i.pn)) AS pn, i.pn AS pn_raw, upper(trim(i.sn)) AS sn, i.sn AS sn_raw,
          i.installed_ac, i.installed_position, i.nha_pn, i.nha_sn, i.installed_date, i.condition,
-         s.nha_pn_like
+         i.qty_in_repair, s.nha_pn_like
   FROM {silver}.qx_ppmtx_pn_inventory_detail i
   JOIN scope s ON upper(trim(i.pn)) = s.pn
   WHERE i.sn IS NOT NULL AND trim(i.sn) <> ''
@@ -824,7 +823,9 @@ sn_dq AS (
     count(*) OVER (PARTITION BY k.component, k.sn_key) > 1 AS sn_key_collision,
     length(k.sn_num) >= 4 AND k.sn_alpha <> ''
       AND size(collect_set(k.sn_alpha) OVER (PARTITION BY k.component, k.sn_num)) > 1 AS sn_alpha_variant,
-    NOT EXISTS (SELECT 1 FROM inv_all i WHERE i.component = k.component AND i.sn = k.sn) AS sn_not_in_inventory
+    NOT EXISTS (SELECT 1 FROM inv_all i WHERE i.component = k.component AND i.sn = k.sn) AS sn_not_in_inventory,
+    EXISTS (SELECT 1 FROM inv_all i WHERE i.component = k.component AND i.sn = k.sn
+            AND i.qty_in_repair > 0) AS sn_in_repair
   FROM sn_keys k
 ),
 
@@ -1029,13 +1030,14 @@ classified AS (
           concat('next=', coalesce(a.next_shop_action, 'nothing yet'))), ']') ELSE '' END
     ) AS event_basis
   FROM (SELECT ar.*, coalesce(sd.sn_not_in_inventory, false) AS sn_not_in_inventory,
+               coalesce(sd.sn_in_repair, false) AS sn_in_repair,
                ar.row_type = 'REMOVAL' AND ar.seq = max(CASE WHEN ar.row_type = 'REMOVAL' THEN ar.seq END)
                  OVER (PARTITION BY ar.component, ar.sn) AS is_last_removal
         FROM allrows ar LEFT JOIN sn_dq sd ON sd.component = ar.component AND sd.sn = ar.sn) a
 ),
 
 with_dq AS (
-  SELECT c.*,
+  SELECT c.*, (c.sn_in_repair AND c.is_last_removal) AS in_repair_now,
     filter(array(
       named_struct('c', 'MISSING_TSO', 'hit', c.tso_hours IS NULL,
                    'n', 'no TSO at event'),
@@ -1150,10 +1152,10 @@ SELECT
   NOT (row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET')
     AND NOT ({excl_100k} AND age_certainty = 'UNKNOWN_100K')
     AND NOT coalesce(seq <> first_f_seq, false)
-    AND NOT ({recent_in_shop})
+    AND NOT ({in_repair})
     AS weibull_include,
-  CASE WHEN {recent_in_shop}
-       THEN 'RECENT_REMOVAL_IN_SHOP: provisional and removed within RECENT_IN_SHOP_DAYS - shop result pending'
+  CASE WHEN {in_repair}
+       THEN 'IN_REPAIR_NO_RESULT: provisional and TRAX shows the unit still out for repair - shop result pending'
        WHEN row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET'
        THEN 'reinstalled with TSO carried forward - not a life end'
        WHEN {excl_100k} AND age_certainty = 'UNKNOWN_100K'
@@ -1172,7 +1174,7 @@ SELECT
   ac, esn, nha_pn, position,
   transaction, transaction_item, wo, order_type, order_no, defect,
   reason_category, schedule_category, removal_reason, wo_category, wo_description,
-  has_ro, removed_with_engine, teardown_matched, teardown_match_method, manual_time_override,
+  has_ro, in_repair_now, removed_with_engine, teardown_matched, teardown_match_method, manual_time_override,
   confirm_code, shop_finding, work_done, customer_induced_damage, repair_code,
   ro_status, ro_condition, ro_fault_found, ro_received_date,
   post_removal_path, post_removal_path_date, post_removal_issue_condition, scrapped_date,
@@ -1190,10 +1192,10 @@ FROM final
         scope_vals=scope_vals, code_vals=code_vals, reason_vals=reason_vals,
         ovr_vals=ovr_vals, excluded_filter=excluded_filter,
         event_seen_when=EVENT_SEEN_F_WHEN,
-        tdr_verify_expr=f"CASE WHEN event_rule LIKE 'R01_VERIFIED%' OR ({_RECENT_IN_SHOP_WHEN}) THEN NULL "
+        tdr_verify_expr=f"CASE WHEN event_rule LIKE 'R01_VERIFIED%' OR ({_IN_REPAIR_WHEN}) THEN NULL "
                         "ELSE nullif(concat_ws(', ', " + ", ".join(
             f"CASE WHEN {v['when']} THEN {_q(v['id'])} END" for v in TDR_VERIFY_RULES) + "), '') END",
-        recent_in_shop=_RECENT_IN_SHOP_WHEN,
+        in_repair=_IN_REPAIR_WHEN,
         gold=gold_ns, silver=silver_ns, bronze=bronze_ns,
         reset_tol=_RESET_TOL_HRS, live_tol=_LIVE_TSO_TOL_HRS, cyc_tol=_CYC_TOL,
         placeholder_rx=_PLACEHOLDER_SN_RX, age_tol=_AGE_GAP_TOL_HRS,
@@ -1259,10 +1261,11 @@ def build_rules_table_sql(gold_ns):
                  "life has a REMOVAL with event = 'F' AND this row is not that first F", "excluded", None,
                  "2026-12-04", "A life (overhaul to overhaul) ends at its first failure. Later rows "
                  "(AFTER_FIRST_F_IN_LIFE) and earlier S rows (BEFORE_FIRST_F_IN_LIFE) would count the life twice."))
-    rows.append(("8_WEIBULL_INCLUDE", 4, "EXCLUDE_RECENT_IN_SHOP", "weibull_include + tdr_verify_reason",
-                 _RECENT_IN_SHOP_WHEN, "excluded, not flagged for review", None, "2026-12-10",
-                 f"Removed within {RECENT_IN_SHOP_DAYS} days with no shop result yet (outgoing RO, unit still in "
-                 "the shop). Re-enters the fit and review list automatically once older than the window."))
+    rows.append(("8_WEIBULL_INCLUDE", 4, "EXCLUDE_IN_REPAIR_NO_RESULT", "weibull_include + tdr_verify_reason",
+                 _IN_REPAIR_WHEN + " (in_repair_now = latest removal AND pn_inventory_detail.qty_in_repair > 0)",
+                 "excluded, not flagged for review", None, "2026-12-10",
+                 "Unit still out for repair (ERP orange wrench) with no shop result yet. Re-enters the fit and review "
+                 "list automatically when TRAX receives it back. Replaced the 60-day window (2026-12-10)."))
     for i, d in enumerate(DATA_DECISIONS, 1):
         rows.append(("9_DATA_DECISION", i, d["id"], d["applies_to"], "options: " + d["options"], d["choice"],
                      d["status"], d["decided"], d["note"]))
