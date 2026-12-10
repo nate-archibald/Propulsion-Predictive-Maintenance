@@ -104,6 +104,13 @@ NON_ENGINE_SCHEDULED_IS_UNSCHEDULED = True
 # weibull_include = false. Set False to feed them to the fit as-is.
 EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True
 
+# SETTING (decided 2026-12-10): provisional removals newer than this many days are usually still in
+# the shop (outgoing RO, no report yet). They stay in the table but weibull_include = false and they
+# are left off the review list; they come back automatically once older than the window.
+RECENT_IN_SHOP_DAYS = 60
+_RECENT_IN_SHOP_WHEN = (f"row_type = 'REMOVAL' AND event_status = 'PROVISIONAL' "
+                        f"AND event_date > date_sub(current_date(), {RECENT_IN_SHOP_DAYS})")
+
 # ---------------------------------------------------------------------------
 # F/S RULES - ordered, first match wins. Rows matching no rule get event NULL +
 # needs_review. Each row records the rule id that classified it (event_rule).
@@ -1143,8 +1150,11 @@ SELECT
   NOT (row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET')
     AND NOT ({excl_100k} AND age_certainty = 'UNKNOWN_100K')
     AND NOT coalesce(seq <> first_f_seq, false)
+    AND NOT ({recent_in_shop})
     AS weibull_include,
-  CASE WHEN row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET'
+  CASE WHEN {recent_in_shop}
+       THEN 'RECENT_REMOVAL_IN_SHOP: provisional and removed within RECENT_IN_SHOP_DAYS - shop result pending'
+       WHEN row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET'
        THEN 'reinstalled with TSO carried forward - not a life end'
        WHEN {excl_100k} AND age_certainty = 'UNKNOWN_100K'
        THEN 'TSO >= 99,999 exchange placeholder - age unknown'
@@ -1180,8 +1190,10 @@ FROM final
         scope_vals=scope_vals, code_vals=code_vals, reason_vals=reason_vals,
         ovr_vals=ovr_vals, excluded_filter=excluded_filter,
         event_seen_when=EVENT_SEEN_F_WHEN,
-        tdr_verify_expr="CASE WHEN event_rule LIKE 'R01_VERIFIED%' THEN NULL ELSE nullif(concat_ws(', ', " + ", ".join(
+        tdr_verify_expr=f"CASE WHEN event_rule LIKE 'R01_VERIFIED%' OR ({_RECENT_IN_SHOP_WHEN}) THEN NULL "
+                        "ELSE nullif(concat_ws(', ', " + ", ".join(
             f"CASE WHEN {v['when']} THEN {_q(v['id'])} END" for v in TDR_VERIFY_RULES) + "), '') END",
+        recent_in_shop=_RECENT_IN_SHOP_WHEN,
         gold=gold_ns, silver=silver_ns, bronze=bronze_ns,
         reset_tol=_RESET_TOL_HRS, live_tol=_LIVE_TSO_TOL_HRS, cyc_tol=_CYC_TOL,
         placeholder_rx=_PLACEHOLDER_SN_RX, age_tol=_AGE_GAP_TOL_HRS,
@@ -1247,6 +1259,10 @@ def build_rules_table_sql(gold_ns):
                  "life has a REMOVAL with event = 'F' AND this row is not that first F", "excluded", None,
                  "2026-12-04", "A life (overhaul to overhaul) ends at its first failure. Later rows "
                  "(AFTER_FIRST_F_IN_LIFE) and earlier S rows (BEFORE_FIRST_F_IN_LIFE) would count the life twice."))
+    rows.append(("8_WEIBULL_INCLUDE", 4, "EXCLUDE_RECENT_IN_SHOP", "weibull_include + tdr_verify_reason",
+                 _RECENT_IN_SHOP_WHEN, "excluded, not flagged for review", None, "2026-12-10",
+                 f"Removed within {RECENT_IN_SHOP_DAYS} days with no shop result yet (outgoing RO, unit still in "
+                 "the shop). Re-enters the fit and review list automatically once older than the window."))
     for i, d in enumerate(DATA_DECISIONS, 1):
         rows.append(("9_DATA_DECISION", i, d["id"], d["applies_to"], "options: " + d["options"], d["choice"],
                      d["status"], d["decided"], d["note"]))
