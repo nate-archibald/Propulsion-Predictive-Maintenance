@@ -1,0 +1,60 @@
+resources:
+  jobs:
+    # Runs the nathan-a-ppmtx app only 06:25-16:30 Pacific, every day, to save cost.
+    # To change hours, edit the cron below and redeploy. To keep the app on all day,
+    # pause the stop job in the Jobs UI (or set pause_status: PAUSED here).
+    qx_ppmtx_app_start_job:
+      name: "qx_ppmtx App Start (06:25 PT)"
+      edit_mode: EDITABLE
+      tags:
+        project: qx_ppmtx
+        job_type: app_schedule
+      schedule:
+        quartz_cron_expression: "0 25 6 * * ?"
+        timezone_id: America/Los_Angeles
+        pause_status: UNPAUSED
+      email_notifications:
+        on_failure:
+          - nathan.archibald@horizonair.com
+      tasks:
+        - task_key: start_app
+          notebook_task:
+            notebook_path: ../../src/ops/app_power.py
+            base_parameters:
+              app_name: nathan-a-ppmtx
+              action: start
+          environment_key: ops_env
+      environments:
+        - environment_key: ops_env
+          spec:
+            client: "2"
+            dependencies:
+              - databricks-sdk>=0.60.0
+
+    qx_ppmtx_app_stop_job:
+      name: "qx_ppmtx App Stop (16:30 PT)"
+      edit_mode: EDITABLE
+      tags:
+        project: qx_ppmtx
+        job_type: app_schedule
+      schedule:
+        quartz_cron_expression: "0 30 16 * * ?"
+        timezone_id: America/Los_Angeles
+        pause_status: UNPAUSED
+      email_notifications:
+        on_failure:
+          - nathan.archibald@horizonair.com
+      tasks:
+        - task_key: stop_app
+          notebook_task:
+            notebook_path: ../../src/ops/app_power.py
+            base_parameters:
+              app_name: nathan-a-ppmtx
+              action: stop
+          environment_key: ops_env
+      environments:
+        - environment_key: ops_env
+          spec:
+            client: "2"
+            dependencies:
+              - databricks-sdk>=0.60.0

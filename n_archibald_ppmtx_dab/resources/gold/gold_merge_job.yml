@@ -15,6 +15,9 @@ resources:
         quartz_cron_expression: "0 0 7 * * ?"
         timezone_id: America/Los_Angeles
         pause_status: UNPAUSED
+      email_notifications:
+        on_failure:
+          - nathan.archibald@horizonair.com
       tasks:
         - task_key: merge_silver_to_gold
           notebook_task:
