@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Data as of** | 2026-12-07 (table `qx_ppmtx_gold_component_lives`, rebuilt after the SCV GRT41340 "N.F.F." change) |
+| **Data as of** | 2026-12-07 (table `qx_ppmtx_gold_component_lives`, rebuilt after the SCV GRT41340 "N.F.F." change). B18 and the C2 provisional column refreshed 2026-12-15. |
 | **Decision source** | `DATA_DECISIONS`, `EXCLUDED_RECORDS`, `WEIBULL_PN_SCOPE` and switches in `n_archibald_ppmtx_dab/src/ppmtx_gold/component_lives.py`; Copilot chat sessions of 2026-11-30 → 2026-12-04 |
 | **Decided by** | Nathan Archibald (QX reliability engineering), unless marked *assumed* (proposed by Copilot, not yet confirmed) |
 | **Why these 12 parts** | Leadership's list of the propulsion parts with the most impact on the budget. Only 3 have a soft time today: **Fuel Pump 20,000 h, FMU 18,000 h, FADEC 18,000 h**. |
@@ -263,14 +263,28 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 | **Decided** | 2026-12-03 · **To-do** |
 | **Effect** | None on the fit (installed ages come from `part_live_tso`). |
 
-### B18 — Provisional failures count as F in the main fit
+### B18 — Provisional failures are fit both ways (F and S); review only on disagreement
 
 | | |
 |---|---|
-| **Chosen** | Provisional F is used as F; a sensitivity fit excludes them. Results flip automatically once the shop data arrives in TRAX, or when you record a verified result (verify queue, to-do). |
-| **Why** | Conservative: if some turn out to be NFF, the soft time comes out slightly short, never too long. The "excluded" fit shows how much a population depends on unconfirmed failures; this matters most where they are a large share (Exciter 19 of 28 F, OBS 13/21, T2 10/15, OTLI 13/26). |
-| **Decided** | 2026-12-04 · **Decided** |
-| **Effect** | 0 removed. In the fit: 80 provisional F — Exciter 19, OBS 13, OTLI 13, T2 10, Seal PRV 8, Fuel Pump 5, Leads 3, SCV 3, ATS 2, FMU 2, OBV 2. |
+| **Question** | A removal whose shop result is unknown (provisional F): confirm every one by hand, drop it from the fit, or something else? |
+| **Options** | (a) confirm all by hand; (b) drop from the fit; (c) fit as F *and* as S, and confirm by hand only where the two fits disagree. |
+| **Chosen** | **(c), rule `PROVISIONAL_F_BRACKET`.** Every provisional F is fit twice:<br>• **Pessimistic** (`weibull_include`, `event`): provisional F = F. This stays the main fit.<br>• **Optimistic** (`weibull_include_optimistic`, `event_optimistic`): provisional F = S, and its life carries on to its next row or first confirmed F.<br>Units still in the shop (TRAX in-repair flag) are bracketed the same way. They were left out of the fit 2026-12-10 → 12-15. Each pair is also run with and without UNVERIFIED ages (B21). Script: `soft_life_project/weibull_bracket_fit.py`, output `weibull_bracket_results.csv`. |
+| **Discrepancy test** (set before seeing results) | **DISCREPANCY** if any of these hold: point β on opposite sides of 1; wear-out significance differs (β 90% lower bound > 1 in one fit only); B10 differs by more than 20%. **TOO_FEW_F** if either fit has fewer than 5 F. Otherwise **AGREE**: no hand checks needed. |
+| **Why** | (b) biases the soft time long: unscheduled removals are mostly real failures. (a) costs a lot: 38 of the 43 had no RO in TRAX, so a report may not exist. It also doesn't carry over to non-propulsion parts. (c) is rule-based and targets hand work only where it changes the answer. |
+| **Decided** | 2026-12-15 · **Decided** (replaces the 2026-12-04 "F in the main fit, sensitivity fit without them") |
+| **Effect** | 0 removed. **54 provisional F in the fit**: Exciter 17, OTLI 11, OBS 7, Fuel Pump 5, Leads 3, T2 3, ATS 2, OBV 2, SCV 2, Seal PRV 2. The fit grew 1,945 → 1,956 lives (in-shop units back in). |
+
+**Bracket results 2026-12-15** (primary clock, UNVERIFIED in / out):
+
+| Population | Verdict | Why | Provisional F to confirm |
+|---|---|---|---|
+| ATS, FADEC, FMU, Fuel Pump, OBV, SCV, Seal PRV | AGREE | — | none |
+| Exciter | DISCREPANCY | B10 12,575 vs 17,962 cyc (+43%); agrees without UNVERIFIED | 17 |
+| Oil Tank Level Ind. | DISCREPANCY | B10 3,538 vs 7,440 h (+110%); agrees without UNVERIFIED | 11 |
+| Oil Bypass Switch | DISCREPANCY | B10 4,350 vs 6,169 h (+42%); agrees without UNVERIFIED | 7 |
+| T2 Sensor | DISCREPANCY | β 1.04 vs 1.63; wear-out significant only in the optimistic fit; B10 +33% | 3 |
+| Ignition Leads | TOO_FEW_F | 4 F (1 if provisional = S) | — |
 
 ### B19 — Shop-report verify queue
 
@@ -294,7 +308,7 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 |---|---|---|
 | UNVERIFIED in vs out | Drop `age_certainty = UNVERIFIED` (Exciter 15, OBS 17, OTLI 10, SCV 3, Leads 2, ATS 1 in the fit — mostly F) | Ages may be incomplete |
 | PRIOR_REPAIR in vs out | Drop the 17 rows in B3 | Unseen earlier failure |
-| Provisional F as F vs out | B18 | Shop result unknown |
+| Provisional F as F vs as S | B18 (rule `PROVISIONAL_F_BRACKET`, automated) | Shop result unknown |
 | `event` vs `event_seen` | NFF counted as F | "Removal rate" view |
 | Switch `NON_ENGINE_SCHEDULED_IS_UNSCHEDULED` on/off | Part-only "scheduled" removals | Trust in reason codes |
 | 100K in vs out | B13 | Check its influence |
@@ -351,21 +365,21 @@ Notes:
 
 ### C2 — Kept in the fit but flagged (run with/without)
 
-| Population | Provisional F (B18) | UNVERIFIED age (B21) | MIN_ONLY age (B12) | PRIOR_REPAIR (B3) |
+| Population | Provisional F (B18, as of 2026-12-15) | UNVERIFIED age (B21) | MIN_ONLY age (B12) | PRIOR_REPAIR (B3) |
 |---|---|---|---|---|
 | ATS | 2 | 1 | 0 | 0 |
-| Exciter | 19 | 15 | 3 | 2 |
+| Exciter | 17 | 15 | 3 | 2 |
 | FADEC | 0 | 0 | 0 | 0 |
-| FMU | 2 | 0 | 0 | 1 |
+| FMU | 0 | 0 | 0 | 1 |
 | Fuel Pump | 5 | 0 | 0 | 1 |
 | Ignition Leads | 3 | 2 | 108 | 0 |
 | OBV | 2 | 0 | 0 | 1 |
-| Oil Bypass Switch | 13 | 17 | 31 | 0 |
-| Oil Tank Level Ind. | 13 | 10 | 53 | 7 |
-| SCV | 3 | 3 | 0 | 3 |
-| Seal PRV | 8 | 0 | 0 | 0 |
-| T2 Sensor | 10 | 0 | 0 | 2 |
-| **Total** | **80** | **48** | **195** | **17** |
+| Oil Bypass Switch | 7 | 17 | 31 | 0 |
+| Oil Tank Level Ind. | 11 | 10 | 53 | 7 |
+| SCV | 2 | 3 | 0 | 3 |
+| Seal PRV | 2 | 0 | 0 | 0 |
+| T2 Sensor | 3 | 0 | 0 | 2 |
+| **Total** | **54** | **48** | **195** | **17** |
 
 ### C3 — Small-sample warning
 
@@ -381,7 +395,7 @@ Ignition Leads have only **4 failures** in the fit, and FMU only **11**. A Weibu
 |---|---|---|
 | D1 | Why these 12 components | Leadership's list of the propulsion parts with the most impact on the budget. Only 3 of them have a soft time today, which is why the project exists. |
 | D3 | SCV GRT28926 (2018 removal dropped by the engine filter) | Include it → B7. |
-| D4 | Provisional F = F in the main fit | Yes, with an "excluded" sensitivity fit → B18. |
+| D4 | Provisional F = F in the main fit | Yes, with an "excluded" sensitivity fit. Revised 2026-12-15: fit as F and as S, review only on disagreement → B18. |
 | D6 | Q400 FMU 819800-x | Not in scope → B5. |
 | D7 | OTLI GFUE0414 "failure not confirmed" | Keep as F → B15. |
 | D8 | Exciter UNLAE313 NFF but overhauled | S (shop policy) → B15. |

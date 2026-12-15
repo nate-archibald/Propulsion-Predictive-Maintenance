@@ -104,11 +104,18 @@ NON_ENGINE_SCHEDULED_IS_UNSCHEDULED = True
 # weibull_include = false. Set False to feed them to the fit as-is.
 EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True
 
-# SETTING (decided 2026-12-10): a provisional removal whose unit TRAX still shows as out for repair
-# (pn_inventory_detail.qty_in_repair > 0 = ERP orange wrench icon, latest removal only) has no shop
-# result yet. It stays in the table but weibull_include = false and it is left off the review list;
-# it comes back automatically when TRAX receives the unit back. Replaces the 60-day window.
+# SETTING (decided 2026-12-10, revised 2026-12-15): a provisional removal whose unit TRAX still shows
+# as out for repair (pn_inventory_detail.qty_in_repair > 0 = ERP orange wrench icon, latest removal
+# only) has no shop result yet. It is left off the review list until TRAX receives the unit back.
+# Since 2026-12-15 it feeds both bracket fits like any other provisional F (PROVISIONAL_F_BRACKET).
 _IN_REPAIR_WHEN = "row_type = 'REMOVAL' AND event_status = 'PROVISIONAL' AND in_repair_now"
+
+# RULE (decided 2026-12-15): every unconfirmed (provisional) F is fit both ways.
+#   weibull_include / event            = pessimistic: provisional F counts as F (main fit)
+#   weibull_include_optimistic / event_optimistic = optimistic: provisional F counts as S and the
+#     life carries on to its next row (or its first confirmed F)
+# Further review is only needed where the two fits disagree (see soft_life_project/weibull_bracket_fit.py).
+_PROV_F_WHEN = "row_type = 'REMOVAL' AND event = 'F' AND event_status = 'PROVISIONAL'"
 
 # ---------------------------------------------------------------------------
 # F/S RULES - ordered, first match wins. Rows matching no rule get event NULL +
@@ -448,9 +455,15 @@ DATA_DECISIONS = [
      "status": "DECIDED", "options": "F | S", "choice": "keep F",
      "note": "OTLI GFUE0414 2023-03-05 (R12) and 2023-06-08 (R08): 'customer reported failure not confirmed' "
              "- kept F by user decision."},
-    {"id": "PROVISIONAL_F_IN_MAIN_FIT", "applies_to": "all", "decided": "2026-12-04", "status": "DECIDED",
+    {"id": "PROVISIONAL_F_IN_MAIN_FIT", "applies_to": "all", "decided": "2026-12-04", "status": "SUPERSEDED",
      "options": "provisional F = F | excluded", "choice": "F in the main fit; sensitivity fit without them",
-     "note": "Conservative. Exciter 19/28, OBS 13/21, T2 10/15, OTLI 13/26 failures are provisional."},
+     "note": "Superseded 2026-12-15 by PROVISIONAL_F_BRACKET (provisional F fit as both F and S)."},
+    {"id": "PROVISIONAL_F_BRACKET", "applies_to": "all", "decided": "2026-12-15", "status": "DECIDED",
+     "options": "confirm all by hand | drop from fit | fit as F and as S, review only on disagreement",
+     "choice": "fit as F (weibull_include) and as S (weibull_include_optimistic); in-shop units included",
+     "note": "Rule-based so it carries to non-propulsion parts. DISCREPANCY if: point beta on opposite sides "
+             "of 1, or wear-out significance (beta 90% lower bound > 1) differs, or B10 differs > 20%. "
+             "Thresholds set before seeing results. Only DISCREPANCY components need hand confirmation."},
     {"id": "FAILURE_WORDING_EXTENDED", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "original list | + stuck / out of spec / out of tol / did not operate",
      "choice": "extended (_FAILURE_FINDING_RX, used by R08 and R12)",
@@ -1134,6 +1147,9 @@ final AS (
                      -- one row per life feeds the fit: the first F ends the life (MULTI_FAILURE_LIFE_ROWS)
                      min(CASE WHEN x.row_type = 'REMOVAL' AND x.event = 'F' THEN x.seq END)
                        OVER (PARTITION BY x.component, x.sn, x.life_number) AS first_f_seq,
+                     -- optimistic bracket: provisional F counted as S (PROVISIONAL_F_BRACKET)
+                     min(CASE WHEN x.row_type = 'REMOVAL' AND x.event = 'F' AND x.event_status = 'FINAL' THEN x.seq END)
+                       OVER (PARTITION BY x.component, x.sn, x.life_number) AS first_f_seq_opt,
                      coalesce(first(x.life_number = 1 AND x.repair_count_since_overhaul = 0 AND x.tso_hours < 99999
                                     AND x.tsr_hours < x.tso_hours - {reset_tol})
                        OVER (PARTITION BY x.component, x.sn, x.life_number ORDER BY x.seq
@@ -1158,14 +1174,19 @@ SELECT
   -- S removals followed by a reinstall with TSO carried forward (engine-level
   -- removals, robberies, access) are not life ends - the same life is counted later.
   -- A life that failed is represented only by its first F (repeat failures -> TSR repair-quality view).
+  -- Pessimistic / main fit: provisional F counts as F.
   NOT (row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET')
     AND NOT ({excl_100k} AND age_certainty = 'UNKNOWN_100K')
     AND NOT coalesce(seq <> first_f_seq, false)
-    AND NOT ({in_repair})
     AS weibull_include,
-  CASE WHEN {in_repair}
-       THEN 'IN_REPAIR_NO_RESULT: provisional and TRAX shows the unit still out for repair - shop result pending'
-       WHEN row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET'
+  -- Optimistic bracket fit: provisional F counts as S (same filters, applied to event_optimistic).
+  CASE WHEN {prov_f} THEN 'S' ELSE event END AS event_optimistic,
+  NOT (row_type = 'REMOVAL' AND coalesce(CASE WHEN {prov_f} THEN 'S' ELSE event END, '') = 'S'
+       AND coalesce(next_shop_action, '') = 'NO_TIME_RESET')
+    AND NOT ({excl_100k} AND age_certainty = 'UNKNOWN_100K')
+    AND NOT coalesce(seq <> first_f_seq_opt, false)
+    AS weibull_include_optimistic,
+  CASE WHEN row_type = 'REMOVAL' AND coalesce(event, '') = 'S' AND coalesce(next_shop_action, '') = 'NO_TIME_RESET'
        THEN 'reinstalled with TSO carried forward - not a life end'
        WHEN {excl_100k} AND age_certainty = 'UNKNOWN_100K'
        THEN 'TSO >= 99,999 exchange placeholder - age unknown'
@@ -1204,7 +1225,7 @@ FROM final
         tdr_verify_expr=f"CASE WHEN event_rule LIKE 'R01_VERIFIED%' OR ({_IN_REPAIR_WHEN}) THEN NULL "
                         "ELSE nullif(concat_ws(', ', " + ", ".join(
             f"CASE WHEN {v['when']} THEN {_q(v['id'])} END" for v in TDR_VERIFY_RULES) + "), '') END",
-        in_repair=_IN_REPAIR_WHEN,
+        prov_f=_PROV_F_WHEN,
         gold=gold_ns, silver=silver_ns, bronze=bronze_ns,
         reset_tol=_RESET_TOL_HRS, live_tol=_LIVE_TSO_TOL_HRS, cyc_tol=_CYC_TOL,
         placeholder_rx=_PLACEHOLDER_SN_RX, age_tol=_AGE_GAP_TOL_HRS,
@@ -1270,11 +1291,17 @@ def build_rules_table_sql(gold_ns):
                  "life has a REMOVAL with event = 'F' AND this row is not that first F", "excluded", None,
                  "2026-12-04", "A life (overhaul to overhaul) ends at its first failure. Later rows "
                  "(AFTER_FIRST_F_IN_LIFE) and earlier S rows (BEFORE_FIRST_F_IN_LIFE) would count the life twice."))
-    rows.append(("8_WEIBULL_INCLUDE", 4, "EXCLUDE_IN_REPAIR_NO_RESULT", "weibull_include + tdr_verify_reason",
+    rows.append(("8_WEIBULL_INCLUDE", 4, "IN_REPAIR_NO_RESULT", "tdr_verify_reason (review list only)",
                  _IN_REPAIR_WHEN + " (in_repair_now = latest removal AND pn_inventory_detail.qty_in_repair > 0)",
-                 "excluded, not flagged for review", None, "2026-12-10",
-                 "Unit still out for repair (ERP orange wrench) with no shop result yet. Re-enters the fit and review "
-                 "list automatically when TRAX receives it back. Replaced the 60-day window (2026-12-10)."))
+                 "in both bracket fits, not flagged for review", None, "2026-12-15",
+                 "Unit still out for repair (ERP orange wrench) with no shop result yet. Kept off the review list "
+                 "until TRAX receives it back. Was excluded from the fit 2026-12-10..15; now bracketed like any "
+                 "provisional F (PROVISIONAL_F_BRACKET)."))
+    rows.append(("8_WEIBULL_INCLUDE", 5, "PROVISIONAL_F_BRACKET", "weibull_include_optimistic + event_optimistic",
+                 _PROV_F_WHEN, "F in weibull_include (pessimistic); S in weibull_include_optimistic", None,
+                 "2026-12-15", "Every unconfirmed F is fit both ways. In the optimistic set the life carries on "
+                 "to its next row or first FINAL F. Review by hand only where the two fits disagree "
+                 "(soft_life_project/weibull_bracket_fit.py)."))
     for i, d in enumerate(DATA_DECISIONS, 1):
         rows.append(("9_DATA_DECISION", i, d["id"], d["applies_to"], "options: " + d["options"], d["choice"],
                      d["status"], d["decided"], d["note"]))
