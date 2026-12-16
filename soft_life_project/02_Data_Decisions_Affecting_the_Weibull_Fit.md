@@ -1,4 +1,4 @@
-# Data Decisions Affecting the Weibull Fit
+﻿# Data Decisions Affecting the Weibull Fit
 
 **CF34-8E5 / E175 soft-life (Weibull) project — what the data means, what was decided, and what was left out of the fit**
 
@@ -269,7 +269,7 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 |---|---|
 | **Question** | A removal whose shop result is unknown (provisional F): confirm every one by hand, drop it from the fit, or something else? |
 | **Options** | (a) confirm all by hand; (b) drop from the fit; (c) fit as F *and* as S, and confirm by hand only where the two fits disagree. |
-| **Chosen** | **(c), rule `PROVISIONAL_F_BRACKET`.** Every provisional F is fit twice:<br>• **Pessimistic** (`weibull_include`, `event`): provisional F = F. This stays the main fit.<br>• **Optimistic** (`weibull_include_optimistic`, `event_optimistic`): provisional F = S, and its life carries on to its next row or first confirmed F.<br>Units still in the shop (TRAX in-repair flag) are bracketed the same way. They were left out of the fit 2026-12-10 → 12-15. Each pair is also run with and without UNVERIFIED ages (B21). Script: `soft_life_project/weibull_bracket_fit.py`, output `weibull_bracket_results.csv`. |
+| **Chosen** | **(c), rule `PROVISIONAL_F_BRACKET`.** Every provisional F is fit twice:<br>• **Pessimistic** (`weibull_include`, `event`): provisional F = F. This stays the main fit.<br>• **Optimistic** (`weibull_include_optimistic`, `event_optimistic`): provisional F = S, and its life carries on to its next row or first confirmed F.<br>**Exception, rule `IN_SHOP_ASSUMED_F` (2026-12-16):** units still in the shop (TRAX in-repair flag) count as F in *both* fits. They stay F until a returned shop report proves otherwise, and they are not put on the to-confirm list. They were left out of the fit 2026-12-10 → 12-15, and bracketed 12-15 → 12-16. Each pair is also run with and without UNVERIFIED ages (B21). Script: `soft_life_project/weibull_bracket_fit.py`, output `weibull_bracket_results.csv`. |
 | **Discrepancy test** (set before seeing results) | **DISCREPANCY** if any of these hold: point β on opposite sides of 1; wear-out significance differs (β 90% lower bound > 1 in one fit only); B10 differs by more than 20%. **TOO_FEW_F** if either fit has fewer than 5 F. Otherwise **AGREE**: no hand checks needed. |
 | **Why** | (b) biases the soft time long: unscheduled removals are mostly real failures. (a) costs a lot: 38 of the 43 had no RO in TRAX, so a report may not exist. It also doesn't carry over to non-propulsion parts. (c) is rule-based and targets hand work only where it changes the answer. |
 | **Decided** | 2026-12-15 · **Decided** (replaces the 2026-12-04 "F in the main fit, sensitivity fit without them") |
@@ -280,13 +280,13 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 | Population | Verdict | Why | Provisional F to confirm |
 |---|---|---|---|
 | ATS, FADEC, FMU, Fuel Pump, OBV, SCV, Seal PRV | AGREE | — | none |
-| Exciter | DISCREPANCY | B10 12,577 vs 17,967 cyc (+43%) | 17 |
-| Oil Tank Level Ind. | DISCREPANCY | B10 3,539 vs 7,443 h (+110%) | 11 |
+| Exciter | DISCREPANCY | B10 12,577 vs 16,293 cyc (+30%) | 15 (2 in shop → F) |
+| Oil Tank Level Ind. | DISCREPANCY | B10 3,539 vs 6,297 h (+78%) | 9 (2 in shop → F) |
 | Oil Bypass Switch | DISCREPANCY | B10 4,353 vs 6,173 h (+42%) | 7 |
 | T2 Sensor | DISCREPANCY | β 1.04 vs 1.63; wear-out significant only in the optimistic fit; B10 +33% | 3 |
 | Ignition Leads | TOO_FEW_F | 4 F (1 if provisional = S) | — |
 
-On 2026-12-15 the Exciter, OTLI and OBS fits agreed once UNVERIFIED rows were dropped. That only happened because dropping them removed real failures. With their ages now confirmed (B23), the disagreement is purely about the shop result. List: `soft_life_project/provisional_f_to_confirm.csv` (38 rows; 30 KNOWN age, 8 MIN_ONLY).
+On 2026-12-15 the Exciter, OTLI and OBS fits agreed once UNVERIFIED rows were dropped. That only happened because dropping them removed real failures. With their ages now confirmed (B23), the disagreement is purely about the shop result. List: `soft_life_project/provisional_f_to_confirm.csv` (34 rows: 4 with an RO, 30 with no RO). Once `IN_SHOP_ASSUMED_F` was applied, the optimistic fit has 309 F (was 298) and the pessimistic fit 352. The verdicts did not change; the Exciter and OTLI gaps narrowed (from +43% and +110%).
 
 ### B19 — Shop-report verify queue
 

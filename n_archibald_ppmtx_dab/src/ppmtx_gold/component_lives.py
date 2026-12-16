@@ -107,7 +107,8 @@ EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True
 # SETTING (decided 2026-12-10, revised 2026-12-15): a provisional removal whose unit TRAX still shows
 # as out for repair (pn_inventory_detail.qty_in_repair > 0 = ERP orange wrench icon, latest removal
 # only) has no shop result yet. It is left off the review list until TRAX receives the unit back.
-# Since 2026-12-15 it feeds both bracket fits like any other provisional F (PROVISIONAL_F_BRACKET).
+# Since 2026-12-16 it is F in BOTH bracket fits until a returned shop report proves otherwise
+# (IN_SHOP_ASSUMED_F) - it is excluded from _PROV_F_WHEN below.
 _IN_REPAIR_WHEN = "row_type = 'REMOVAL' AND event_status = 'PROVISIONAL' AND in_repair_now"
 
 # RULE (decided 2026-12-15): every unconfirmed (provisional) F is fit both ways.
@@ -115,7 +116,9 @@ _IN_REPAIR_WHEN = "row_type = 'REMOVAL' AND event_status = 'PROVISIONAL' AND in_
 #   weibull_include_optimistic / event_optimistic = optimistic: provisional F counts as S and the
 #     life carries on to its next row (or its first confirmed F)
 # Further review is only needed where the two fits disagree (see soft_life_project/weibull_bracket_fit.py).
-_PROV_F_WHEN = "row_type = 'REMOVAL' AND event = 'F' AND event_status = 'PROVISIONAL'"
+# Units still in the shop are not bracketed: F in both fits (IN_SHOP_ASSUMED_F, 2026-12-16).
+_PROV_F_WHEN = ("row_type = 'REMOVAL' AND event = 'F' AND event_status = 'PROVISIONAL' "
+                "AND NOT coalesce(in_repair_now, false)")
 
 # ---------------------------------------------------------------------------
 # F/S RULES - ordered, first match wins. Rows matching no rule get event NULL +
@@ -460,10 +463,16 @@ DATA_DECISIONS = [
      "note": "Superseded 2026-12-15 by PROVISIONAL_F_BRACKET (provisional F fit as both F and S)."},
     {"id": "PROVISIONAL_F_BRACKET", "applies_to": "all", "decided": "2026-12-15", "status": "DECIDED",
      "options": "confirm all by hand | drop from fit | fit as F and as S, review only on disagreement",
-     "choice": "fit as F (weibull_include) and as S (weibull_include_optimistic); in-shop units included",
+     "choice": "fit as F (weibull_include) and as S (weibull_include_optimistic); units still in the shop "
+               "are F in both (IN_SHOP_ASSUMED_F)",
      "note": "Rule-based so it carries to non-propulsion parts. DISCREPANCY if: point beta on opposite sides "
              "of 1, or wear-out significance (beta 90% lower bound > 1) differs, or B10 differs > 20%. "
              "Thresholds set before seeing results. Only DISCREPANCY components need hand confirmation."},
+    {"id": "IN_SHOP_ASSUMED_F", "applies_to": "all", "decided": "2026-12-16", "status": "DECIDED",
+     "options": "bracket (F and S) | exclude | F until the shop report proves otherwise",
+     "choice": "F in both bracket fits while TRAX shows the unit out for repair (in_repair_now)",
+     "note": "No shop result can exist yet, so nothing to confirm by hand. Once TRAX receives the unit back it "
+             "becomes a normal provisional F (bracketed, on the review list) until its report is read."},
     {"id": "FAILURE_WORDING_EXTENDED", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "original list | + stuck / out of spec / out of tol / did not operate",
      "choice": "extended (_FAILURE_FINDING_RX, used by R08 and R12)",
@@ -1351,10 +1360,10 @@ def build_rules_table_sql(gold_ns):
                  "(AFTER_FIRST_F_IN_LIFE) and earlier S rows (BEFORE_FIRST_F_IN_LIFE) would count the life twice."))
     rows.append(("8_WEIBULL_INCLUDE", 4, "IN_REPAIR_NO_RESULT", "tdr_verify_reason (review list only)",
                  _IN_REPAIR_WHEN + " (in_repair_now = latest removal AND pn_inventory_detail.qty_in_repair > 0)",
-                 "in both bracket fits, not flagged for review", None, "2026-12-15",
-                 "Unit still out for repair (ERP orange wrench) with no shop result yet. Kept off the review list "
-                 "until TRAX receives it back. Was excluded from the fit 2026-12-10..15; now bracketed like any "
-                 "provisional F (PROVISIONAL_F_BRACKET)."))
+                 "F in both bracket fits, not flagged for review", None, "2026-12-16",
+                 "Unit still out for repair (ERP orange wrench) with no shop result yet: assumed F until a returned "
+                 "shop report proves otherwise (IN_SHOP_ASSUMED_F). Kept off the review list until TRAX receives it "
+                 "back. History: excluded 2026-12-10..15; bracketed 2026-12-15..16."))
     rows.append(("8_WEIBULL_INCLUDE", 5, "PROVISIONAL_F_BRACKET", "weibull_include_optimistic + event_optimistic",
                  _PROV_F_WHEN, "F in weibull_include (pessimistic); S in weibull_include_optimistic", None,
                  "2026-12-15", "Every unconfirmed F is fit both ways. In the optimistic set the life carries on "
