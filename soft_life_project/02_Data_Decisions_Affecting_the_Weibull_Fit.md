@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Data as of** | 2026-12-07 (table `qx_ppmtx_gold_component_lives`, rebuilt after the SCV GRT41340 "N.F.F." change). B18 and the C2 provisional column refreshed 2026-12-15. |
+| **Data as of** | 2026-12-07 (table `qx_ppmtx_gold_component_lives`, rebuilt after the SCV GRT41340 "N.F.F." change). B18 and the C2 provisional column refreshed 2026-12-15. B12, B18 results, B21, B23 and C2 age columns refreshed 2026-12-16 (engine TSN back-calculation). |
 | **Decision source** | `DATA_DECISIONS`, `EXCLUDED_RECORDS`, `WEIBULL_PN_SCOPE` and switches in `n_archibald_ppmtx_dab/src/ppmtx_gold/component_lives.py`; Copilot chat sessions of 2026-11-30 → 2026-12-04 |
 | **Decided by** | Nathan Archibald (QX reliability engineering), unless marked *assumed* (proposed by Copilot, not yet confirmed) |
 | **Why these 12 parts** | Leadership's list of the propulsion parts with the most impact on the budget. Only 3 have a soft time today: **Fuel Pump 20,000 h, FMU 18,000 h, FADEC 18,000 h**. |
@@ -62,8 +62,8 @@
 | Value | Meaning | In the fit? |
 |---|---|---|
 | **KNOWN** | The TRAX age is trusted. | Yes |
-| **MIN_ONLY** | Placeholder unit whose TRAX clock started at the load date, so the true age is **at least** the TRAX age and at most the engine's TSN (`age_upper_hours`). All MIN_ONLY rows today are S. | Yes, as a suspension at the minimum age (conservative). |
-| **UNVERIFIED** | Placeholder unit with no engine time to compare against, so we cannot tell if the age is complete. Mostly F. | Yes, but always fitted **with and without** (decision B21). |
+| **MIN_ONLY** | Placeholder unit whose TRAX clock started at the load date, so the true age is **at least** the TRAX age and at most the engine's TSN (`age_upper_hours`). 213 in the fit, 13 of them F. | Yes, F or S at the TRAX (minimum) age: conservative (B12). |
+| **UNVERIFIED** | Placeholder unit with no engine time to compare against, so we cannot tell if the age is complete. **0 rows since 2026-12-16** (engine TSN back-calculation, B23). | Yes, but always fitted **with and without** (decision B21). |
 | **UNKNOWN_100K** | Exchange unit entered at 100,000 h (TSO ≥ 99,999): a placeholder, not a real age. Example: SCV GRTS3854 at TSO 102,788 h. | **No** (switch `EXCLUDE_UNKNOWN_100K_FROM_WEIBULL = True`). |
 
 ### Statistics
@@ -200,10 +200,10 @@ Status key: **Decided** = confirmed by you. **Applied** = decided and live in th
 |---|---|
 | **Question** | Ignition leads were only serialized in TRAX from about May 2025, and some placeholder units started counting at the load date. Their true age is unknown. |
 | **Options** | **Keep the TRAX age + flag** · use the engine TSN · exclude these lives |
-| **Chosen** | Keep the TRAX age as the minimum, with `age_certainty = MIN_ONLY` and `age_upper_hours` = the engine's TSN. Gap tolerance 100 h, compared on the unit's original engine only. Where there is no engine time to compare, `UNVERIFIED`. |
-| **Why** | All MIN_ONLY rows are suspensions. An understated suspension age makes the soft time conservative (shorter), which is safe. |
-| **Decided** | 2026-12-03 · **Applied** |
-| **Effect** | 0 removed. In the fit: MIN_ONLY Leads 108, OTLI 53, OBS 31, Exciter 3. |
+| **Chosen** | Keep the TRAX age as the minimum, with `age_certainty = MIN_ONLY` and `age_upper_hours` = the engine's TSN. Gap tolerance 100 h, compared on the unit's original engine only. Where there is no engine time to compare, `UNVERIFIED`. **Failures too (decision `MIN_ONLY_F_AT_TRAX_AGE`, 2026-12-16):** a MIN_ONLY F is fit as F at its TRAX age, which assumes the life started when TRAX began tracking that S/N. |
+| **Why** | An understated age, for an F or an S, makes the soft time conservative (shorter), which is safe. The data gap can't be closed, and the only alternative would be to drop real failures from the fit. |
+| **Decided** | 2026-12-03 (S) · 2026-12-16 (F) · **Applied** |
+| **Effect** | 0 removed. In the fit: MIN_ONLY Leads 110, OTLI 53, OBS 46, Exciter 4 (213; 13 are F: OBS 9, Leads 2, Exciter 1, OTLI 1). |
 
 ### B13 — 100,000-hour exchange placeholders are excluded
 
@@ -275,16 +275,18 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 | **Decided** | 2026-12-15 · **Decided** (replaces the 2026-12-04 "F in the main fit, sensitivity fit without them") |
 | **Effect** | 0 removed. **54 provisional F in the fit**: Exciter 17, OTLI 11, OBS 7, Fuel Pump 5, Leads 3, T2 3, ATS 2, OBV 2, SCV 2, Seal PRV 2. The fit grew 1,945 → 1,956 lives (in-shop units back in). |
 
-**Bracket results 2026-12-15** (primary clock, UNVERIFIED in / out):
+**Bracket results 2026-12-16** (primary clock; no UNVERIFIED rows remain after B23):
 
 | Population | Verdict | Why | Provisional F to confirm |
 |---|---|---|---|
 | ATS, FADEC, FMU, Fuel Pump, OBV, SCV, Seal PRV | AGREE | — | none |
-| Exciter | DISCREPANCY | B10 12,575 vs 17,962 cyc (+43%); agrees without UNVERIFIED | 17 |
-| Oil Tank Level Ind. | DISCREPANCY | B10 3,538 vs 7,440 h (+110%); agrees without UNVERIFIED | 11 |
-| Oil Bypass Switch | DISCREPANCY | B10 4,350 vs 6,169 h (+42%); agrees without UNVERIFIED | 7 |
+| Exciter | DISCREPANCY | B10 12,577 vs 17,967 cyc (+43%) | 17 |
+| Oil Tank Level Ind. | DISCREPANCY | B10 3,539 vs 7,443 h (+110%) | 11 |
+| Oil Bypass Switch | DISCREPANCY | B10 4,353 vs 6,173 h (+42%) | 7 |
 | T2 Sensor | DISCREPANCY | β 1.04 vs 1.63; wear-out significant only in the optimistic fit; B10 +33% | 3 |
 | Ignition Leads | TOO_FEW_F | 4 F (1 if provisional = S) | — |
+
+On 2026-12-15 the Exciter, OTLI and OBS fits agreed once UNVERIFIED rows were dropped. That only happened because dropping them removed real failures. With their ages now confirmed (B23), the disagreement is purely about the shop result. List: `soft_life_project/provisional_f_to_confirm.csv` (38 rows; 30 KNOWN age, 8 MIN_ONLY).
 
 ### B19 — Shop-report verify queue
 
@@ -306,7 +308,7 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 
 | Variant | What changes | Why |
 |---|---|---|
-| UNVERIFIED in vs out | Drop `age_certainty = UNVERIFIED` (Exciter 15, OBS 17, OTLI 10, SCV 3, Leads 2, ATS 1 in the fit — mostly F) | Ages may be incomplete |
+| UNVERIFIED in vs out | Drop `age_certainty = UNVERIFIED` (0 rows since 2026-12-16; was 48 before B23). Kept as a standing check for other parts. | Ages may be incomplete |
 | PRIOR_REPAIR in vs out | Drop the 17 rows in B3 | Unseen earlier failure |
 | Provisional F as F vs as S | B18 (rule `PROVISIONAL_F_BRACKET`, automated) | Shop result unknown |
 | `event` vs `event_seen` | NFF counted as F | "Removal rate" view |
@@ -325,6 +327,17 @@ Decided 2026-12-03 (UNVERIFIED) / 2026-12-04 (PRIOR_REPAIR); others planned · *
 | `_AGE_GAP_TOL_HRS` | 100 h | A placeholder S/N whose age is more than 100 h below its engine's TSN is marked MIN_ONLY (true age is at least this). |
 
 Status: **Decided** 2026-12-07 (you confirmed the values). They only set flags and age_certainty; they do not change F/S directly.
+
+### B23 — Engine TSN on the removal date is back-calculated
+
+| | |
+|---|---|
+| **Question** | TRAX stores engine TSN only when the engine itself is installed or removed. An on-wing part removal has no engine TSN, so a placeholder S/N's age could not be checked (UNVERIFIED). |
+| **Options** | Engine TSN only when the engine came off in the same transaction · **back-calculate** |
+| **Chosen** | Back-calculate (decision `ENGINE_TSN_BACKCALC`): take the engine's next recorded TSN (its next TRAX REMOVE, or today's live TSN from `part_live_times` if it hasn't come off since), then subtract the tail's flight hours between the part removal and that point. Column `engine_tsn_source` = ENGINE_REMOVED_SAME_TXN / BACKCALC_TAIL_FLIGHTS / LIVE_TIMES. Reusable method: `skills/parent-assembly-time-backcalc/SKILL.md`. |
+| **Why** | The engine stays on one tail between those two points, so tail hours = engine hours. Validated: 29 of 48 UNVERIFIED units matched their engine TSN within ~10 h (the part was original to the engine). |
+| **Decided** | 2026-12-16 · **Applied** |
+| **Effect** | 0 removed. UNVERIFIED 48 → 0: 29 KNOWN, 19 MIN_ONLY (13 F, 6 S). Every engine-mounted removal in the fit now has an engine TSN, except 5 removals with no engine recorded (OTLI 4, SCV 1). FADEC and T2 aren't mounted on the engine, so they don't need one. |
 
 ---
 
@@ -365,21 +378,21 @@ Notes:
 
 ### C2 — Kept in the fit but flagged (run with/without)
 
-| Population | Provisional F (B18, as of 2026-12-15) | UNVERIFIED age (B21) | MIN_ONLY age (B12) | PRIOR_REPAIR (B3) |
+| Population | Provisional F (B18, as of 2026-12-15) | UNVERIFIED age (B21, 2026-12-16) | MIN_ONLY age (B12, 2026-12-16) | PRIOR_REPAIR (B3) |
 |---|---|---|---|---|
-| ATS | 2 | 1 | 0 | 0 |
-| Exciter | 17 | 15 | 3 | 2 |
+| ATS | 2 | 0 | 0 | 0 |
+| Exciter | 17 | 0 | 4 | 2 |
 | FADEC | 0 | 0 | 0 | 0 |
 | FMU | 0 | 0 | 0 | 1 |
 | Fuel Pump | 5 | 0 | 0 | 1 |
-| Ignition Leads | 3 | 2 | 108 | 0 |
+| Ignition Leads | 3 | 0 | 110 | 0 |
 | OBV | 2 | 0 | 0 | 1 |
-| Oil Bypass Switch | 7 | 17 | 31 | 0 |
-| Oil Tank Level Ind. | 11 | 10 | 53 | 7 |
-| SCV | 2 | 3 | 0 | 3 |
+| Oil Bypass Switch | 7 | 0 | 46 | 0 |
+| Oil Tank Level Ind. | 11 | 0 | 53 | 7 |
+| SCV | 2 | 0 | 0 | 3 |
 | Seal PRV | 2 | 0 | 0 | 0 |
 | T2 Sensor | 3 | 0 | 0 | 2 |
-| **Total** | **54** | **48** | **195** | **17** |
+| **Total** | **54** | **0** (was 48) | **213** | **17** |
 
 ### C3 — Small-sample warning
 

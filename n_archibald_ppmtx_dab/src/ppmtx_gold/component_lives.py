@@ -493,6 +493,18 @@ DATA_DECISIONS = [
      "note": "Leads were serialized in TRAX ~May 2025; placeholder ages start at the TRAX load date. "
              f"Gap tolerance {_AGE_GAP_TOL_HRS} hrs, compared on the unit's original engine only. "
              "Understated age = conservative soft time. UNVERIFIED = placeholder with no engine time to compare."},
+    {"id": "ENGINE_TSN_BACKCALC", "applies_to": "all engine-mounted components", "decided": "2026-12-16",
+     "status": "DECIDED", "options": "engine TSN only when engine removed in same txn | back-calculate",
+     "choice": "back-calculate: engine's next recorded TSN (next engine REMOVE, else live TSN) minus tail flight "
+               "hours between the part removal and that anchor (engine_tsn_source)",
+     "note": "TRAX stores engine TSN only on engine install/remove transactions. Validated 2026-12-16: 29 of 48 "
+             "UNVERIFIED rows matched their engine TSN within ~10 h (part original to engine). Reusable method: "
+             "skills/parent-assembly-time-backcalc."},
+    {"id": "MIN_ONLY_F_AT_TRAX_AGE", "applies_to": "all", "decided": "2026-12-16", "status": "DECIDED",
+     "options": "fit at TRAX age | interval-censored (TRAX age .. engine TSN) | exclude",
+     "choice": "fit MIN_ONLY rows (F and S) at the TRAX age",
+     "note": "Assumes the part's life started when TRAX began tracking that S/N. Understates age = conservative "
+             "(shorter soft time). The data gap cannot be closed, and excluding would drop real failures."},
     {"id": "TSO_100000_UNKNOWN_AGE", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "keep | exclude from Weibull | replace with estimate",
      "choice": f"exclude from Weibull (switch EXCLUDE_UNKNOWN_100K_FROM_WEIBULL={EXCLUDE_UNKNOWN_100K_FROM_WEIBULL})",
@@ -538,8 +550,8 @@ DATA_DECISIONS = [
     {"id": "UNVERIFIED_SENSITIVITY", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "include | exclude | both", "choice": "always fit twice: with and without age_certainty = UNVERIFIED; "
      "MIN_ONLY stays in as right-censored at the minimum age",
-     "note": "UNVERIFIED rows are mostly F (Exciter 15, OBS 11, OTLI 10, SCV 3, Leads 2, ATS 1) - "
-             "report both fits when they differ."},
+     "note": "UNVERIFIED rows: 0 since ENGINE_TSN_BACKCALC (2026-12-16; was 48, mostly F). Kept as a standing "
+             "check for other parts - report both fits when they differ."},
     {"id": "PART_LIVE_TIMES_SN_PN_FIX", "applies_to": "part_live_times (upstream)", "decided": "2026-12-03",
      "status": "TODO", "options": "keep S/N key | key on S/N + P/N (like part_live_tso)",
      "choice": "fix later as its own PR (see GitHub issue)",
@@ -750,6 +762,46 @@ eng_rm AS (
     AND e.transaction IN (SELECT transaction FROM h WHERE kind = 'END')
   GROUP BY 1, 2, 3
 ),
+ 
+-- ==== engine TSN on the part-removal date (ENGINE_TSN_BACKCALC) ====
+-- TRAX records engine TSN only when the engine itself is removed. For an on-wing part removal:
+-- engine's next recorded TSN (its next REMOVE, or today's live TSN if it has not come off since)
+-- minus the tail's flight hours between the part removal and that anchor.
+eng_rm_hist AS (
+  SELECT upper(trim(e.pn)) AS eng_pn, upper(trim(e.sn)) AS eng_sn, CAST(e.transaction_date AS DATE) AS d,
+         max(CASE WHEN c.control = 'TSN' THEN c.actual_hours + coalesce(c.actual_minutes, 0) / 60 END) AS tsn
+  FROM {bronze}.qx_trax_ac_pn_transaction_history e
+  LEFT JOIN {bronze}.qx_trax_ac_pn_transaction_control c
+    ON c.pn = e.pn AND c.sn = e.sn AND c.transaction = e.transaction AND c.transaction_item = e.transaction_item
+  WHERE e.transaction_type = 'REMOVE'
+    AND upper(trim(e.sn)) IN (SELECT DISTINCT upper(trim(nha_sn)) FROM h WHERE kind = 'END')
+  GROUP BY 1, 2, 3
+),
+eng_next AS (
+  SELECT t.component, t.sn, t.transaction, t.transaction_item, t.ac,
+         upper(trim(t.nha_pn)) AS eng_pn, upper(trim(t.nha_sn)) AS eng_sn,
+         CAST(t.transaction_date AS DATE) AS ev_d,
+         min(x.d) AS nx_d, min_by(x.tsn, x.d) AS nx_tsn
+  FROM tl_final t
+  LEFT JOIN eng_rm_hist x
+    ON x.eng_sn = upper(trim(t.nha_sn)) AND x.eng_pn = upper(trim(t.nha_pn))
+   AND x.d >= CAST(t.transaction_date AS DATE)
+  WHERE t.kind = 'END' AND coalesce(trim(t.nha_sn), '') <> '' AND t.ac IS NOT NULL
+  GROUP BY ALL
+),
+eng_bc AS (
+  SELECT n.component, n.sn, n.transaction, n.transaction_item,
+         CASE WHEN n.nx_d IS NOT NULL THEN n.nx_tsn ELSE max(plt.live_tsn) END
+           - (max(f.total_ac_flight_hours)
+              - max(CASE WHEN f.flight_date <= n.ev_d THEN f.total_ac_flight_hours END)) AS eng_tsn_hours
+  FROM eng_next n
+  LEFT JOIN {gold}.qx_ppmtx_gold_part_live_times plt
+    ON n.nx_d IS NULL AND plt.sn = n.eng_sn AND upper(trim(plt.pn)) = n.eng_pn
+  JOIN {bronze}.qx_trax_ac_actual_flights f
+    ON f.ac = n.ac AND f.void <> 'Y'
+   AND f.flight_date >= date_sub(n.ev_d, 365) AND f.flight_date <= coalesce(n.nx_d, current_date())
+  GROUP BY n.component, n.sn, n.transaction, n.transaction_item, n.nx_d, n.nx_tsn, n.ev_d
+),
 
 -- ==== TRAX teardown findings (F/S source) ====
 td AS (
@@ -869,7 +921,9 @@ rem AS (
     upper(trim(wo.wo_category)) AS wo_category, wo.wo_description,
     (t.order_no IS NOT NULL AND t.order_no <> 0) AS has_ro,
     (e.transaction IS NOT NULL) AS removed_with_engine,
-    CAST(e.eng_tsn_hours AS DOUBLE) AS engine_tsn_hours,
+    CAST(coalesce(e.eng_tsn_hours, bc.eng_tsn_hours) AS DOUBLE) AS engine_tsn_hours,
+    CASE WHEN e.eng_tsn_hours IS NOT NULL THEN 'ENGINE_REMOVED_SAME_TXN'
+         WHEN bc.eng_tsn_hours IS NOT NULL THEN 'BACKCALC_TAIL_FLIGHTS' END AS engine_tsn_source,
     (d.sn IS NOT NULL OR w.sn IS NOT NULL) AS teardown_matched,
     coalesce(d.confirm_code, w.confirm_code) AS confirm_code,
     CASE WHEN d.sn IS NOT NULL THEN d.shop_finding ELSE w.shop_finding END AS shop_finding,
@@ -912,6 +966,9 @@ rem AS (
   LEFT JOIN {bronze}.qx_trax_wo wo ON wo.wo = t.wo
   LEFT JOIN eng_rm e
     ON e.transaction = t.transaction AND e.eng_pn = upper(trim(t.nha_pn)) AND e.eng_sn = upper(trim(t.nha_sn))
+  LEFT JOIN eng_bc bc
+    ON bc.component = t.component AND bc.sn = t.sn
+   AND bc.transaction = t.transaction AND bc.transaction_item = t.transaction_item
   -- An RO opened after the unit's NEXT removal belongs to a later life (TRAX RO number written
   -- onto an old removal record), so its teardown can't describe this removal.
   LEFT JOIN ro ON t.order_type = 'RO' AND ro.order_number = t.order_no AND ro.sn = t.sn
@@ -985,6 +1042,7 @@ ins AS (
     CAST(NULL AS STRING) AS removal_reason, CAST(NULL AS STRING) AS wo_category,
     CAST(NULL AS STRING) AS wo_description,
     false AS has_ro, false AS removed_with_engine, CAST(elt.live_tsn AS DOUBLE) AS engine_tsn_hours,
+        CASE WHEN elt.live_tsn IS NOT NULL THEN 'LIVE_TIMES' END AS engine_tsn_source,
     false AS teardown_matched,
     CAST(NULL AS STRING) AS confirm_code, CAST(NULL AS STRING) AS shop_finding, CAST(NULL AS STRING) AS work_done,
     CAST(NULL AS STRING) AS customer_induced_damage, CAST(NULL AS STRING) AS repair_code,
@@ -1164,7 +1222,7 @@ SELECT
   round(tso_hours, 1) AS tso_hours, cso_cycles,
   age_certainty,
   CASE WHEN age_certainty = 'MIN_ONLY' THEN round(engine_tsn_hours, 1) END AS age_upper_hours,
-  round(engine_tsn_hours, 1) AS engine_tsn_hours,
+  round(engine_tsn_hours, 1) AS engine_tsn_hours, engine_tsn_source,
   event, event_status, event_rule, event_basis,
   CASE WHEN {event_seen_when} THEN 'F' ELSE event END AS event_seen,
   {tdr_verify_expr} AS tdr_verify_reason,
