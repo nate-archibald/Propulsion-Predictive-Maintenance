@@ -200,6 +200,13 @@ VERIFIED_RESULTS = [
      "source": "RO 518908, no shop record", "note": "T2 sensor: exchanged, no shop report found - treated as F."},
     {"sn": "AUTD6215", "event_date": "2026-09-28", "event": "F", "verified": "2026-12-16",
      "source": "RO 689198, no shop record", "note": "T2 sensor: exchanged, no shop report found - treated as F."},
+    # Placeholder S/N; real S/N taken from the removal note, its RO/teardown read 2026-12-17.
+    {"sn": "902606EX2", "event_date": "2023-12-11", "event": "F", "verified": "2026-12-17",
+     "source": "real S/N UNLN3680, RO 630846 teardown", "note": "Exciter: spark rate confirmed, overhauled."},
+    {"sn": "902876S", "event_date": "2026-08-11", "event": "S", "verified": "2026-12-17",
+     "source": "real S/N APFP5279, RO 686362 teardown", "note": "Oil bypass switch: bench tested good, RTS."},
+    {"sn": "902849S", "event_date": "2026-10-11", "event": "S", "verified": "2026-12-17",
+     "source": "real S/N APFN0993, RO 690393 teardown", "note": "Oil bypass switch: bench tested good, RTS."},
 ]
 
 

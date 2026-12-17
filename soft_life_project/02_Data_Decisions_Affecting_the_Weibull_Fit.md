@@ -280,12 +280,12 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 | Population | Verdict | Why | Provisional F to confirm |
 |---|---|---|---|
 | ATS, FADEC, FMU, Fuel Pump, OBV, SCV, Seal PRV, T2 Sensor | AGREE | — | none |
-| Exciter | DISCREPANCY | B10 12,577 vs 15,754 cyc (+25%) | 14 (2 in shop → F; 1 RO, no record → F) |
+| Exciter | DISCREPANCY | B10 12,577 vs 15,398 cyc (+22%) | 13 (2 in shop → F; 1 RO, no record → F; 1 verified F) |
 | Oil Tank Level Ind. | DISCREPANCY | B10 3,539 vs 6,297 h (+78%) | 9 (2 in shop → F) |
-| Oil Bypass Switch | DISCREPANCY | B10 4,353 vs 6,173 h (+42%) | 7 |
+| Oil Bypass Switch | DISCREPANCY | B10 4,703 vs 6,173 h (+31%) | 5 (2 verified S) |
 | Ignition Leads | TOO_FEW_F | 4 F (1 if provisional = S) | — |
 
-On 2026-12-15 the Exciter, OTLI and OBS fits agreed once UNVERIFIED rows were dropped. That only happened because dropping them removed real failures. With their ages now confirmed (B23), the disagreement is purely about the shop result. List: `soft_life_project/provisional_f_to_confirm.csv` (30 rows, none with an RO). Once `IN_SHOP_ASSUMED_F` and `RO_NO_REPORT_ASSUMED_F` were applied, the optimistic fit has 313 F (was 298) and the pessimistic fit 352. T2 moved to AGREE; the Exciter and OTLI gaps narrowed (from +43% and +110%).
+On 2026-12-15 the Exciter, OTLI and OBS fits agreed once UNVERIFIED rows were dropped. That only happened because dropping them removed real failures. With their ages now confirmed (B23), the disagreement is purely about the shop result. List: `soft_life_project/provisional_f_to_confirm.csv` (27 rows, none with an RO). Once `IN_SHOP_ASSUMED_F` and `RO_NO_REPORT_ASSUMED_F` were applied, plus 3 results verified 2026-12-17 through the real S/N in the removal note (902606EX2 = UNLN3680 F; 902876S = APFP5279 S; 902849S = APFN0993 S), the optimistic fit has 314 F (was 298) and the pessimistic fit 350. The other 27 were searched by hand on 2026-12-17: no record exists for any placeholder S/N, nor for real S/Ns UNLT6153 and APFM3194. T2 moved to AGREE; the Exciter and OTLI gaps narrowed (from +43% and +110%).
 
 **Rule `RO_NO_REPORT_ASSUMED_F` (2026-12-16):** a removal with an RO but no shop record found is treated as an exchanged unit and counted as F (entered in `VERIFIED_RESULTS`). Applied to Exciter UNLAD290 (RO 674818) and T2 AUTD6235 (RO 509906), AUTD5920 (RO 518908) and AUTD6215 (RO 689198). Precedent: ABP0159E (2026-12-10).
 
