@@ -153,6 +153,12 @@ _FUNC_TEST_DUE_RX = "(functional|function|func) (test|check) due|due (functional
 # new; where TRAX started counting at the load date instead, age_certainty = MIN_ONLY.
 _PLACEHOLDER_SN_RX = ("^(([0-9][0-9][0-9](QX|MK)|9[0-9][0-9][0-9][0-9][0-9])(LH|RH|EX[12])|[0-9][0-9][0-9](LH|RH)ENG"
                       "|9[0-9][0-9][0-9][0-9][0-9]S$)")
+# REAL_SN_FROM_NOTE (decided 2026-12-17): the removal note names the unit's real S/N ("Actual S/N X",
+# "Physical serial number on component is X", "with S/N# X"). Group 7 = the real S/N. When the row has
+# no teardown of its own, an RO on the real S/N opened within _REAL_SN_RO_DAYS of the removal supplies it.
+_REAL_SN_RX = ("((actual|physical|real) +(s/?n|serial +number)|with +s/?n *#?)[^a-z0-9]*"
+               "(on +(unit|component)[^a-z0-9]*)?(is +)?([a-z]*[0-9][a-z0-9]*)")
+_REAL_SN_RO_DAYS = 60
 # Shop said "nothing wrong" (NFF code or NFF wording): failure-wording rules must not override it.
 _SHOP_SAID_NFF = (f"(coalesce(confirm_code, '') = 'NFF' OR lower(coalesce(shop_finding, '')) "
                   f"RLIKE '{_NFF_FINDING_RX}')")
@@ -200,13 +206,8 @@ VERIFIED_RESULTS = [
      "source": "RO 518908, no shop record", "note": "T2 sensor: exchanged, no shop report found - treated as F."},
     {"sn": "AUTD6215", "event_date": "2026-09-28", "event": "F", "verified": "2026-12-16",
      "source": "RO 689198, no shop record", "note": "T2 sensor: exchanged, no shop report found - treated as F."},
-    # Placeholder S/N; real S/N taken from the removal note, its RO/teardown read 2026-12-17.
-    {"sn": "902606EX2", "event_date": "2023-12-11", "event": "F", "verified": "2026-12-17",
-     "source": "real S/N UNLN3680, RO 630846 teardown", "note": "Exciter: spark rate confirmed, overhauled."},
-    {"sn": "902876S", "event_date": "2026-08-11", "event": "S", "verified": "2026-12-17",
-     "source": "real S/N APFP5279, RO 686362 teardown", "note": "Oil bypass switch: bench tested good, RTS."},
-    {"sn": "902849S", "event_date": "2026-10-11", "event": "S", "verified": "2026-12-17",
-     "source": "real S/N APFN0993, RO 690393 teardown", "note": "Oil bypass switch: bench tested good, RTS."},
+    # 902606EX2 / 902876S / 902849S (real S/N in the removal note) are found automatically since
+    # 2026-12-17 (REAL_SN_FROM_NOTE) - no manual entry needed.
 ]
 
 
@@ -483,7 +484,9 @@ DATA_DECISIONS = [
                "are F in both (IN_SHOP_ASSUMED_F)",
      "note": "Rule-based so it carries to non-propulsion parts. DISCREPANCY if: point beta on opposite sides "
              "of 1, or wear-out significance (beta 90% lower bound > 1) differs, or B10 differs > 20%. "
-             "Thresholds set before seeing results. Only DISCREPANCY components need hand confirmation."},
+             "Thresholds set before seeing results. Since 2026-12-17 (NO_RECORD_ASSUMED_F) a DISCREPANCY "
+             "means the soft time uses the pessimistic fit and the optimistic fit is reported as sensitivity; "
+             "hand confirmation is optional."},
     {"id": "IN_SHOP_ASSUMED_F", "applies_to": "all", "decided": "2026-12-16", "status": "DECIDED",
      "options": "bracket (F and S) | exclude | F until the shop report proves otherwise",
      "choice": "F in both bracket fits while TRAX shows the unit out for repair (in_repair_now)",
@@ -493,7 +496,22 @@ DATA_DECISIONS = [
      "options": "keep bracketed | S | F",
      "choice": "removal with an RO but no shop record found = exchanged unit, F (entered in VERIFIED_RESULTS)",
      "note": "An RO means the unit was sent out for repair and replaced by an exchange; with no report to "
-             "prove NFF it is treated as a failure. Precedent ABP0159E (2026-12-10)."},
+             "prove NFF it is treated as a failure. Precedent ABP0159E (2026-12-10). Since 2026-12-17 any "
+             "remaining provisional F with an RO is labelled provisional_f_basis = RO_NO_REPORT_ASSUMED_F."},
+    {"id": "REAL_SN_FROM_NOTE", "applies_to": "all", "decided": "2026-12-17", "status": "DECIDED",
+     "options": "manual lookup | automatic",
+     "choice": "read the real S/N from the removal note (_REAL_SN_RX); if the row has no teardown, use the "
+               "teardown on an RO for the real S/N opened within 60 days of the removal",
+     "note": "Placeholder S/Ns never get shop records; the real S/N does. Validated 2026-12-17: the automatic "
+             "match reproduced all 3 hand-found results (902606EX2 F, 902876S S, 902849S S). "
+             "teardown_match_method = REAL_SN_FROM_NOTE (<real S/N> RO <no>)."},
+    {"id": "NO_RECORD_ASSUMED_F", "applies_to": "all", "decided": "2026-12-17", "status": "DECIDED",
+     "options": "hand search | keep bracketed | S | F",
+     "choice": "a provisional F with no RO, no teardown (by S/N, date window or real S/N) and not in the shop "
+               "is F; the soft time uses the main (pessimistic) fit, the optimistic fit is reported as sensitivity",
+     "note": "Hand search of all 27 such removals 2026-12-17 (Exciter 13, OBS 5, OTLI 9) found nothing beyond "
+             "what the automatic search finds, so hand checks are no longer part of the process. Conservative. "
+             "Column provisional_f_basis = NO_RECORD_ASSUMED_F."},
     {"id": "FAILURE_WORDING_EXTENDED", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "original list | + stuck / out of spec / out of tol / did not operate",
      "choice": "extended (_FAILURE_FINDING_RX, used by R08 and R12)",
@@ -833,6 +851,14 @@ eng_bc AS (
   GROUP BY n.component, n.sn, n.transaction, n.transaction_item, n.nx_d, n.nx_tsn, n.ev_d
 ),
 
+-- ==== real S/N named in the removal note (REAL_SN_FROM_NOTE) ====
+real_sn AS (
+  SELECT component, sn, transaction, transaction_item, CAST(transaction_date AS DATE) AS rm_d, real_sn
+  FROM (SELECT t.*, upper(regexp_extract(lower(coalesce(t.removal_reason, '')), '{real_sn_rx}', 7)) AS real_sn
+        FROM tl_final t WHERE t.kind = 'END')
+  WHERE length(real_sn) >= 5 AND real_sn <> sn
+),
+
 -- ==== TRAX teardown findings (F/S source) ====
 td AS (
   SELECT t.order_type, t.order_number, upper(trim(t.sn)) AS sn,
@@ -845,7 +871,7 @@ td AS (
                             ORDER BY t.modified_date DESC, t.order_line DESC) AS rn,
          CAST(coalesce(t.created_date, t.modified_date) AS DATE) AS td_date
   FROM {silver}.qx_ppmtx_pn_tear_down_report t
-  WHERE upper(trim(t.sn)) IN (SELECT sn FROM h WHERE kind = 'END')
+  WHERE upper(trim(t.sn)) IN (SELECT sn FROM h WHERE kind = 'END' UNION SELECT real_sn FROM real_sn)
 ),
 -- Fallback: removal's order_no doesn't match, but a teardown for the same S/N was
 -- written after the removal and before the S/N's next transaction.
@@ -869,9 +895,20 @@ ro AS (
          CAST(o.last_date_received AS DATE) AS ro_received_date,
          CAST(o.created_date AS DATE) AS ro_created_date
   FROM {silver}.qx_ppmtx_order_detail o
-  WHERE o.order_type = 'RO' AND upper(trim(o.sn)) IN (SELECT sn FROM h WHERE kind = 'END')
+  WHERE o.order_type = 'RO' AND upper(trim(o.sn)) IN (SELECT sn FROM h WHERE kind = 'END' UNION SELECT real_sn FROM real_sn)
   QUALIFY row_number() OVER (PARTITION BY o.order_number, upper(trim(o.sn))
                              ORDER BY o.modified_date DESC, o.order_line DESC) = 1
+),
+-- Fallback 2: teardown on the real S/N from the removal note, via an RO opened soon after the removal.
+td_real AS (
+  SELECT r.component, r.sn, r.transaction, r.transaction_item, r.real_sn,
+         d.order_type, d.order_number, d.confirm_code, d.shop_finding, d.work_done,
+         d.customer_induced_damage, d.repair_code, d.n_teardown, d.n_confirm_codes
+  FROM real_sn r
+  JOIN ro o ON o.sn = r.real_sn AND o.ro_created_date BETWEEN r.rm_d AND date_add(r.rm_d, {real_sn_days})
+  JOIN td d ON d.rn = 1 AND d.sn = r.real_sn AND d.order_type = 'RO' AND d.order_number = o.order_number
+  QUALIFY row_number() OVER (PARTITION BY r.component, r.sn, r.transaction, r.transaction_item
+                             ORDER BY o.ro_created_date) = 1
 ),
 
 -- ==== what stores did with the unit after removal (inventory history) ====
@@ -954,15 +991,16 @@ rem AS (
     CAST(coalesce(e.eng_tsn_hours, bc.eng_tsn_hours) AS DOUBLE) AS engine_tsn_hours,
     CASE WHEN e.eng_tsn_hours IS NOT NULL THEN 'ENGINE_REMOVED_SAME_TXN'
          WHEN bc.eng_tsn_hours IS NOT NULL THEN 'BACKCALC_TAIL_FLIGHTS' END AS engine_tsn_source,
-    (d.sn IS NOT NULL OR w.sn IS NOT NULL) AS teardown_matched,
-    coalesce(d.confirm_code, w.confirm_code) AS confirm_code,
-    CASE WHEN d.sn IS NOT NULL THEN d.shop_finding ELSE w.shop_finding END AS shop_finding,
-    CASE WHEN d.sn IS NOT NULL THEN d.work_done ELSE w.work_done END AS work_done,
-    CASE WHEN d.sn IS NOT NULL THEN d.customer_induced_damage ELSE w.customer_induced_damage END AS customer_induced_damage,
-    CASE WHEN d.sn IS NOT NULL THEN d.repair_code ELSE w.repair_code END AS repair_code,
-    coalesce(d.n_teardown, w.n_teardown) AS n_teardown, coalesce(d.n_confirm_codes, w.n_confirm_codes) AS n_confirm_codes,
+    (d.sn IS NOT NULL OR w.sn IS NOT NULL OR x.sn IS NOT NULL) AS teardown_matched,
+    coalesce(d.confirm_code, w.confirm_code, x.confirm_code) AS confirm_code,
+    CASE WHEN d.sn IS NOT NULL THEN d.shop_finding WHEN w.sn IS NOT NULL THEN w.shop_finding ELSE x.shop_finding END AS shop_finding,
+    CASE WHEN d.sn IS NOT NULL THEN d.work_done WHEN w.sn IS NOT NULL THEN w.work_done ELSE x.work_done END AS work_done,
+    CASE WHEN d.sn IS NOT NULL THEN d.customer_induced_damage WHEN w.sn IS NOT NULL THEN w.customer_induced_damage ELSE x.customer_induced_damage END AS customer_induced_damage,
+    CASE WHEN d.sn IS NOT NULL THEN d.repair_code WHEN w.sn IS NOT NULL THEN w.repair_code ELSE x.repair_code END AS repair_code,
+    coalesce(d.n_teardown, w.n_teardown, x.n_teardown) AS n_teardown, coalesce(d.n_confirm_codes, w.n_confirm_codes, x.n_confirm_codes) AS n_confirm_codes,
     CASE WHEN d.sn IS NOT NULL THEN 'ORDER_NO'
          WHEN w.sn IS NOT NULL THEN concat('SN_DATE_WINDOW (', w.order_type, ' ', CAST(CAST(w.order_number AS BIGINT) AS STRING), ')')
+         WHEN x.sn IS NOT NULL THEN concat('REAL_SN_FROM_NOTE (', x.real_sn, ' RO ', CAST(CAST(x.order_number AS BIGINT) AS STRING), ')')
     END AS teardown_match_method,
     ro.ro_status, ro.ro_condition, ro.ro_fault_found, ro.ro_received_date,
     CASE WHEN iv.first_scrap_ts IS NOT NULL
@@ -1008,10 +1046,13 @@ rem AS (
   LEFT JOIN td_win w
     ON d.sn IS NULL AND w.component = t.component AND w.sn = t.sn
        AND w.transaction = t.transaction AND w.transaction_item = t.transaction_item
+  LEFT JOIN td_real x
+    ON d.sn IS NULL AND w.sn IS NULL AND x.component = t.component AND x.sn = t.sn
+       AND x.transaction = t.transaction AND x.transaction_item = t.transaction_item
   LEFT JOIN inv_ev iv
     ON iv.component = t.component AND iv.sn = t.sn
        AND iv.transaction = t.transaction AND iv.transaction_item = t.transaction_item
-  LEFT JOIN confirm_code_map cm ON cm.confirm_code = coalesce(d.confirm_code, w.confirm_code)
+  LEFT JOIN confirm_code_map cm ON cm.confirm_code = coalesce(d.confirm_code, w.confirm_code, x.confirm_code)
   LEFT JOIN reason_map rm ON rm.reason_category = upper(trim(t.reason_category))
   WHERE t.kind = 'END' AND (t.nha_pn_like IS NULL OR t.nha_pn LIKE t.nha_pn_like {blank_nha_ok})
 ),
@@ -1256,6 +1297,12 @@ SELECT
   event, event_status, event_rule, event_basis,
   CASE WHEN {event_seen_when} THEN 'F' ELSE event END AS event_seen,
   {tdr_verify_expr} AS tdr_verify_reason,
+  -- Why a provisional F counts as F in the main fit (decisions IN_SHOP_ASSUMED_F / RO_NO_REPORT_ASSUMED_F /
+  -- NO_RECORD_ASSUMED_F). All three are F in the main fit; the optimistic fit still treats the last two as S.
+  CASE WHEN row_type = 'REMOVAL' AND event = 'F' AND event_status = 'PROVISIONAL' THEN
+    CASE WHEN coalesce(in_repair_now, false) THEN 'IN_SHOP_ASSUMED_F'
+         WHEN has_ro THEN 'RO_NO_REPORT_ASSUMED_F'
+         ELSE 'NO_RECORD_ASSUMED_F' END END AS provisional_f_basis,
   (event IS NULL OR tso_hours IS NULL) AS needs_review,
   (row_type = 'REMOVAL' AND event IS NULL AND NOT teardown_matched) AS needs_teardown_findings,
   -- Recommended Weibull filter: a suspension only counts where the age stops.
@@ -1317,6 +1364,7 @@ FROM final
         gold=gold_ns, silver=silver_ns, bronze=bronze_ns,
         reset_tol=_RESET_TOL_HRS, live_tol=_LIVE_TSO_TOL_HRS, cyc_tol=_CYC_TOL,
         placeholder_rx=_PLACEHOLDER_SN_RX, age_tol=_AGE_GAP_TOL_HRS,
+        real_sn_rx=_REAL_SN_RX, real_sn_days=_REAL_SN_RO_DAYS,
         excl_100k="true" if EXCLUDE_UNKNOWN_100K_FROM_WEIBULL else "false",
         blank_nha_ok=blank_nha_ok,
         **rules_sql,

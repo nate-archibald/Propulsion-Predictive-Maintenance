@@ -5,7 +5,10 @@ Every unconfirmed (provisional) failure is fit both ways:
   OPTIMISTIC  - provisional F counts as S         (weibull_include_optimistic, event_optimistic)
 Each pair is also run with and without age_certainty = 'UNVERIFIED' rows (UNVERIFIED_SENSITIVITY).
 
-A component needs hand confirmation of its provisional F only when the verdict is DISCREPANCY.
+A DISCREPANCY means the soft time is sensitive to the unconfirmed removals. Since 2026-12-17
+(NO_RECORD_ASSUMED_F) the soft time uses the PESSIMISTIC fit, and the OPTIMISTIC fit is reported as a
+sensitivity check. No hand confirmation is required (the automatic search covers S/N, date window and the
+real S/N from the removal note); hand checks are optional and only worthwhile for DISCREPANCY components.
 Thresholds below were set before looking at results - change them deliberately, not per component.
 
 Usage (repo root, Databricks CLI logged in):

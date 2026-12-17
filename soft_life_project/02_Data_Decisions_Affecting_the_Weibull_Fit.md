@@ -285,7 +285,7 @@ Effect: these decide F vs S; they do not remove rows from the fit.
 | Oil Bypass Switch | DISCREPANCY | B10 4,703 vs 6,173 h (+31%) | 5 (2 verified S) |
 | Ignition Leads | TOO_FEW_F | 4 F (1 if provisional = S) | — |
 
-On 2026-12-15 the Exciter, OTLI and OBS fits agreed once UNVERIFIED rows were dropped. That only happened because dropping them removed real failures. With their ages now confirmed (B23), the disagreement is purely about the shop result. List: `soft_life_project/provisional_f_to_confirm.csv` (27 rows, none with an RO). Once `IN_SHOP_ASSUMED_F` and `RO_NO_REPORT_ASSUMED_F` were applied, plus 3 results verified 2026-12-17 through the real S/N in the removal note (902606EX2 = UNLN3680 F; 902876S = APFP5279 S; 902849S = APFN0993 S), the optimistic fit has 314 F (was 298) and the pessimistic fit 350. The other 27 were searched by hand on 2026-12-17: no record exists for any placeholder S/N, nor for real S/Ns UNLT6153 and APFM3194. T2 moved to AGREE; the Exciter and OTLI gaps narrowed (from +43% and +110%).
+On 2026-12-15 the Exciter, OTLI and OBS fits agreed once UNVERIFIED rows were dropped. That only happened because dropping them removed real failures. With their ages now confirmed (B23), the disagreement is purely about the shop result. List: `soft_life_project/provisional_f_to_confirm.csv` (27 rows, none with an RO). Once `IN_SHOP_ASSUMED_F` and `RO_NO_REPORT_ASSUMED_F` were applied, plus 3 results found 2026-12-17 through the real S/N in the removal note (902606EX2 = UNLN3680 F; 902876S = APFP5279 S; 902849S = APFN0993 S; automatic since then, see B24), the optimistic fit has 314 F (was 298) and the pessimistic fit 350. The other 27 were searched by hand on 2026-12-17: no record exists for any placeholder S/N, nor for real S/Ns UNLT6153 and APFM3194. They count as F under B25, so no hand confirmations remain. T2 moved to AGREE; the Exciter and OTLI gaps narrowed (from +43% and +110%).
 
 **Rule `RO_NO_REPORT_ASSUMED_F` (2026-12-16):** a removal with an RO but no shop record found is treated as an exchanged unit and counted as F (entered in `VERIFIED_RESULTS`). Applied to Exciter UNLAD290 (RO 674818) and T2 AUTD6235 (RO 509906), AUTD5920 (RO 518908) and AUTD6215 (RO 689198). Precedent: ABP0159E (2026-12-10).
 
@@ -339,6 +339,27 @@ Status: **Decided** 2026-12-07 (you confirmed the values). They only set flags a
 | **Why** | The engine stays on one tail between those two points, so tail hours = engine hours. Validated: 29 of 48 UNVERIFIED units matched their engine TSN within ~10 h (the part was original to the engine). |
 | **Decided** | 2026-12-16 · **Applied** |
 | **Effect** | 0 removed. UNVERIFIED 48 → 0: 29 KNOWN, 19 MIN_ONLY (13 F, 6 S). Every engine-mounted removal in the fit now has an engine TSN, except 5 removals with no engine recorded (OTLI 4, SCV 1). FADEC and T2 aren't mounted on the engine, so they don't need one. |
+
+### B24 — Real S/N from the removal note is searched automatically
+
+| | |
+|---|---|
+| **Question** | A placeholder S/N (e.g. 902606EX2) never has a repair order or shop report. TRAX sometimes gives the unit's real S/N in the removal note. Should that real S/N be searched? |
+| **Chosen** | Yes, automatically (decision `REAL_SN_FROM_NOTE`). The code reads the real S/N from the note ("Actual S/N X", "Physical serial number on component is X", "with S/N# X"). If the removal has no shop report of its own, it uses the report on a repair order for the real S/N opened within 60 days of the removal (`_REAL_SN_RO_DAYS`). `teardown_match_method` = `REAL_SN_FROM_NOTE (<real S/N> RO <no>)`. |
+| **Why** | Your hand search found 3 results this way. Run without the hand entries, the code reproduced all 3 (902606EX2 = UNLN3680 F, spark rate; 902876S = APFP5279 S; 902849S = APFN0993 S). |
+| **Decided** | 2026-12-17 · **Applied** |
+| **Effect** | 0 removed. 1 F confirmed, 2 provisional F → S. In the TRAX data, 5 notes give a real S/N; UNLT6153 and APFM3194 have no repair order. |
+
+### B25 — Removals with no record count as F
+
+| | |
+|---|---|
+| **Question** | What happens to a provisional F when the search finds nothing at all: no repair order, no shop report (by S/N, date window or real S/N), and not in the shop? |
+| **Options** | hand search · keep fitting both ways · S · **F** |
+| **Chosen** | **F** (decision `NO_RECORD_ASSUMED_F`). The soft time uses the main (pessimistic) fit. The optimistic fit (these removals as S) is reported only as a sensitivity check. Column `provisional_f_basis` records why each provisional F counts as F: `IN_SHOP_ASSUMED_F` / `RO_NO_REPORT_ASSUMED_F` / `NO_RECORD_ASSUMED_F`. |
+| **Why** | You searched all 27 by hand on 2026-12-17 (Exciter 13, OBS 5, OTLI 9). Every placeholder S/N returned no record, or only unrelated parts sharing the same placeholder. The hand search found nothing the automatic search (B24) doesn't, so hand checks are no longer part of the process. F is the conservative choice and matches B18's in-shop and RO-with-no-report rules. |
+| **Decided** | 2026-12-17 · **Decided** |
+| **Effect** | 0 removed. No hand confirmations remain. Exciter, OBS and OTLI are still DISCREPANCY: their soft time is sensitive to the unconfirmed removals. The pessimistic fit is used, and the gap is reported (Exciter B10 +22%, OBS +31%, OTLI +78%). `provisional_f_to_confirm.csv` (27 rows) is now the record of what was searched. |
 
 ---
 
