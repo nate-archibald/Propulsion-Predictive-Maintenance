@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CF34-8E5 Soft-Life Project - Status 2026-12-07</title>
+<style>
+  @page { size: letter; margin: 0.45in; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1d2733; font-size: 10.5pt; margin: 0 auto; max-width: 7.6in; }
+  h1 { font-size: 17pt; margin: 0; color: #00385f; }
+  .sub { color: #5a6775; margin: 2px 0 10px; font-size: 9.5pt; }
+  h2 { font-size: 11.5pt; color: #00385f; border-bottom: 2px solid #00385f; padding-bottom: 2px; margin: 12px 0 6px; }
+  .kpis { display: flex; gap: 8px; margin: 6px 0 4px; }
+  .kpi { flex: 1; background: #eef3f8; border-radius: 6px; padding: 6px 8px; text-align: center; }
+  .kpi b { display: block; font-size: 16pt; color: #00385f; }
+  .kpi span { font-size: 8.5pt; color: #5a6775; }
+  table { border-collapse: collapse; width: 100%; font-size: 9.3pt; }
+  th { background: #00385f; color: #fff; padding: 4px 5px; text-align: center; font-weight: 600; }
+  th:first-child, td:first-child { text-align: left; }
+  td { padding: 3px 5px; border-bottom: 1px solid #dde3ea; text-align: center; }
+  tr:nth-child(even) td { background: #f7f9fb; }
+  tr.total td { font-weight: 700; border-top: 2px solid #00385f; background: #eef3f8; }
+  .f { color: #b3261e; font-weight: 700; }
+  .ok { color: #1e7b34; font-weight: 600; }
+  .warn { color: #a15c00; font-weight: 600; }
+  .low { color: #b3261e; font-weight: 600; }
+  .cols { display: flex; gap: 16px; }
+  .cols > div { flex: 1; }
+  ul { margin: 2px 0 0 16px; padding: 0; }
+  li { margin-bottom: 2px; }
+  .note { font-size: 8.5pt; color: #5a6775; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<h1>CF34-8E5 Component Soft-Life Project &mdash; Status Update</h1>
+<div class="sub">Horizon Air (QX) Reliability Engineering &middot; Nathan Archibald &middot; Data as of 7 Dec 2026 &middot; E175 fleet: 50 aircraft, 100 engines</div>
+
+<b>Goal:</b> set data-driven soft times (recommended removal ages) for 12 high-budget-impact propulsion components using Weibull analysis. Only 3 of the 12 have a soft time today.
+
+<div class="kpis">
+  <div class="kpi"><b>12</b><span>components</span></div>
+  <div class="kpi"><b>1,050</b><span>removals reviewed</span></div>
+  <div class="kpi"><b>1,400</b><span>units still flying</span></div>
+  <div class="kpi"><b>359</b><span>failures (F) in the fit</span></div>
+  <div class="kpi"><b>1,597</b><span>suspensions (S) in the fit</span></div>
+</div>
+
+<h2>Data collected per component</h2>
+<table>
+  <tr><th>Component</th><th>Removals</th><th>Installed</th><th>Lives in fit</th><th>F</th><th>S</th><th>F awaiting shop report</th><th>Clock</th><th>Current soft time</th><th>Readiness</th></tr>
+  <tr><td>Seal PRV</td><td>154</td><td>100</td><td>212</td><td class="f">89</td><td>123</td><td>8</td><td>Hours</td><td>&ndash;</td><td class="ok">Ready</td></tr>
+  <tr><td>Fuel Pump</td><td>107</td><td>100</td><td>154</td><td class="f">39</td><td>115</td><td>5</td><td>Hours</td><td>20,000 h</td><td class="ok">Ready</td></tr>
+  <tr><td>SCV</td><td>117</td><td>100</td><td>134</td><td class="f">38</td><td>96</td><td>3</td><td>Cycles</td><td>&ndash;</td><td class="ok">Ready</td></tr>
+  <tr><td>ATS</td><td>97</td><td>100</td><td>130</td><td class="f">31</td><td>99</td><td>2</td><td>Cycles</td><td>&ndash;</td><td class="ok">Ready</td></tr>
+  <tr><td>OBV</td><td>106</td><td>100</td><td>163</td><td class="f">31</td><td>132</td><td>2</td><td>Hours</td><td>&ndash;</td><td class="ok">Ready</td></tr>
+  <tr><td>FADEC</td><td>59</td><td>100</td><td>107</td><td class="f">27</td><td>80</td><td>0</td><td>Hours</td><td>18,000 h</td><td class="ok">Ready</td></tr>
+  <tr><td>Exciter</td><td>164</td><td>200</td><td>340</td><td class="f">27</td><td>313</td><td>19</td><td>Cycles</td><td>&ndash;</td><td class="warn">Needs shop reports</td></tr>
+  <tr><td>Oil Tank Level Ind.</td><td>86</td><td>100</td><td>156</td><td class="f">26</td><td>130</td><td>13</td><td>Hours</td><td>&ndash;</td><td class="warn">Needs shop reports</td></tr>
+  <tr><td>Oil Bypass Switch</td><td>41</td><td>100</td><td>128</td><td class="f">21</td><td>107</td><td>13</td><td>Hours</td><td>&ndash;</td><td class="warn">Needs shop reports</td></tr>
+  <tr><td>T2 Sensor</td><td>23</td><td>100</td><td>111</td><td class="f">15</td><td>96</td><td>10</td><td>Hours</td><td>&ndash;</td><td class="warn">Needs shop reports</td></tr>
+  <tr><td>FMU</td><td>74</td><td>100</td><td>111</td><td class="f">11</td><td>100</td><td>2</td><td>Hours</td><td>18,000 h</td><td class="warn">Few failures</td></tr>
+  <tr><td>Ignition Leads</td><td>22</td><td>200</td><td>210</td><td class="f">4</td><td>206</td><td>3</td><td>Cycles</td><td>&ndash;</td><td class="low">Too few failures</td></tr>
+  <tr class="total"><td>Total</td><td>1,050</td><td>1,400</td><td>1,956</td><td>359</td><td>1,597</td><td>80</td><td></td><td></td><td></td></tr>
+</table>
+<div class="note"><b>F</b> = failure (removed for a fault). <b>S</b> = suspension (still flying, or removed for a non-failure reason such as an engine change or no fault found). Each "life" runs from overhaul to overhaul and counts only up to its first failure. "Awaiting shop report" = counted as F for now (conservative), to be confirmed from the teardown report. Starting-system parts use cycles; the others use hours.</div>
+
+<div class="cols">
+<div>
+<h2>What has been done</h2>
+<ul>
+  <li>Built an automated daily dataset in Databricks from TRAX removal, time-control, teardown and repair-order history (2017&ndash;today).</li>
+  <li>Each removal is classified F or S by a documented, ordered rule set using shop confirm codes, shop findings, repair/overhaul history and removal reasons.</li>
+  <li>Data cleaned: Q400 look-alike part numbers, record-only moves (FOM), duplicate records and units with unknown ages excluded.</li>
+  <li>Every decision and rule documented (rules document and data-decisions document).</li>
+</ul>
+</div>
+<div>
+<h2>Next steps</h2>
+<ul>
+  <li><b>Weibull fits</b> per component (shape &beta;, characteristic life &eta;, B10) in hours and cycles, plus sensitivity checks.</li>
+  <li>Compare against the current soft times: <b>Fuel Pump 20,000 h, FMU 18,000 h, FADEC 18,000 h</b>.</li>
+  <li><b>Shop-report review</b> of the 80 unconfirmed failures (teardown-report tool), prioritising Exciter, OTLI, Oil Bypass Switch and T2.</li>
+  <li>Recommend soft times where &beta; &gt; 1 (wear-out); Ignition Leads likely lack enough failures.</li>
+</ul>
+</div>
+</div>
+
+</body>
+</html>

@@ -1480,10 +1480,11 @@ def merge_part_live_tso():
               WHERE sn IS NOT NULL AND ac IS NOT NULL
             ),
             last_event AS (
-              -- Only the SINGLE most-recent transaction event per SN determines
-              -- whether the part is currently on-wing (INSTALL) or off-wing (REMOVE)
+              -- Only the SINGLE most-recent transaction event per SN+PN determines
+              -- whether the part is currently on-wing (INSTALL) or off-wing (REMOVE).
+              -- PN is required: placeholder SNs (e.g. 620QXLH, 902599S) are shared across PNs.
               SELECT sn, pn, ac, kind, d,
-                ROW_NUMBER() OVER (PARTITION BY sn ORDER BY ts DESC) AS rn
+                ROW_NUMBER() OVER (PARTITION BY sn, pn ORDER BY ts DESC) AS rn
               FROM ev
             ),
             current_state AS (
@@ -1493,12 +1494,12 @@ def merge_part_live_tso():
             since_last_install AS (
               -- Airframe flight-hour delta from the most recent install to today,
               -- only for parts whose last event was an install (currently on-wing)
-              SELECT cs.sn,
+              SELECT cs.sn, cs.pn,
                 CAST(ROUND(COALESCE(MAX(f.total_ac_flight_hours) - MIN(f.total_ac_flight_hours), 0)) AS INT) AS hrs_since_install
               FROM current_state cs
               JOIN {flt} f ON f.ac = cs.ac AND f.void <> 'Y' AND f.flight_date >= cs.event_date
               WHERE cs.kind = 'START'
-              GROUP BY cs.sn
+              GROUP BY cs.sn, cs.pn
             )
             SELECT ib.pn,
                    ib.sn,
@@ -1510,8 +1511,8 @@ def merge_part_live_tso():
                    CURRENT_DATE() AS as_of_date,
                    CURRENT_TIMESTAMP() AS computed_at
             FROM inv_baseline ib
-            LEFT JOIN current_state cs ON ib.sn = cs.sn
-            LEFT JOIN since_last_install sli ON ib.sn = sli.sn
+            LEFT JOIN current_state cs ON ib.sn = cs.sn AND ib.pn = cs.pn
+            LEFT JOIN since_last_install sli ON ib.sn = sli.sn AND ib.pn = sli.pn
         """)
 
         count = spark.table(target_table).count()
@@ -1678,6 +1679,37 @@ def merge_part_live_times():
         return count
     except Exception as e:
         print(f"  ERROR merge_part_live_times: {type(e).__name__}: {e}")
+        import traceback
+        traceback.print_exc()
+        return 0
+
+# COMMAND ----------
+
+def merge_component_lives():
+    """Rebuild qx_ppmtx_gold_component_lives (Weibull lives: one row per removal + per installed unit).
+
+    SQL, P/N scope and the editable F/S mappings live in component_lives.py (same folder).
+    Depends on part_live_tso, part_live_times and fact_inventory_control.
+    """
+    import sys
+    sys.path.insert(0, os.getcwd())
+    import component_lives
+
+    target_table = get_gold_table(component_lives.TARGET_TABLE)
+    print(f"Rebuilding: {target_table}")
+    try:
+        spark.sql(component_lives.build_create_sql(
+            f"{catalog}.{schema}",
+            f"{silver_catalog}.{silver_schema}",
+            f"{bronze_catalog}.{bronze_schema}",
+        ))
+        count = spark.table(target_table).count()
+        print(f"  OK component_lives: {count} rows")
+        spark.sql(component_lives.build_rules_table_sql(f"{catalog}.{schema}"))
+        print(f"  OK component_lives rules: {get_gold_table(component_lives.RULES_TABLE)}")
+        return count
+    except Exception as e:
+        print(f"  ERROR merge_component_lives: {type(e).__name__}: {e}")
         import traceback
         traceback.print_exc()
         return 0
@@ -1978,6 +2010,7 @@ results["engine_live_times"] = merge_engine_live_times()
 results["engine_tshsi"] = merge_engine_tshsi()
 results["part_live_tso"] = merge_part_live_tso()
 results["part_live_times"] = merge_part_live_times()
+results["component_lives"] = merge_component_lives()
 results["fact_order"] = merge_fact_order()
 results["fact_teardown"] = merge_fact_teardown()
 results["fact_engineering_order"] = merge_fact_engineering_order()
@@ -2005,6 +2038,11 @@ for table, count in results.items():
     total_rows += count
 print("-" * 52)
 print(f"{'TOTAL':<40} {total_rows:>10,}")
+
+# Some merges catch their own errors and return 0; fail the job so the on_failure email fires.
+failed = [table for table, count in results.items() if not count]
+if failed:
+    raise RuntimeError(f"Gold merge failed or wrote 0 rows for: {', '.join(failed)}")
 
 # COMMAND ----------
 

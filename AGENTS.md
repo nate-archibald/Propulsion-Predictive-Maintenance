@@ -225,7 +225,7 @@ After cloning, **start a NEW Agent-mode chat thread** (hard-refresh the page if 
 
 | Root | Contents |
 |------|----------|
-| `skills/` | Controller + cross-cutting: `vibecoding-state`, `genie-code-environment`, `databricks-asset-bundles`, `databricks-expert-agent` |
+| `skills/` | Controller + cross-cutting: `vibecoding-state`, `genie-code-environment`, `databricks-asset-bundles`, `databricks-expert-agent`; reliability: `parent-assembly-time-backcalc` (engine/parent TSN on a past date) |
 | `apps_lakebase/skills/` | AppKit workshop lifecycle (10 skills) |
 | `data_product_accelerator/skills/` | Data Product Accelerator (44 skills across 12 domains) |
 | `genai-agents/` | GenAI agent course (orchestrator, foundation, sdlc, tracks) |

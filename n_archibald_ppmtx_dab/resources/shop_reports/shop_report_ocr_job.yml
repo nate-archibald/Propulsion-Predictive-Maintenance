@@ -1,0 +1,33 @@
+resources:
+  jobs:
+    # Soft-life project: OCR of shop/teardown report PDFs uploaded by hand to the volume
+    # qx_ppmtx_shop_reports (TRAX PDF table is purged). Manual trigger only - run it after
+    # uploading a batch. Already-processed files are skipped; set reprocess=true to redo all.
+    qx_ppmtx_shop_report_ocr_job:
+      name: "qx_ppmtx Shop Report OCR (soft life)"
+      edit_mode: EDITABLE
+      max_concurrent_runs: 1
+      tags:
+        project: qx_ppmtx
+        job_type: shop_report_ocr
+      email_notifications:
+        on_failure:
+          - nathan.archibald@horizonair.com
+      parameters:
+        - name: reprocess
+          default: "false"
+      tasks:
+        - task_key: shop_report_ocr
+          notebook_task:
+            notebook_path: ../../src/shop_reports/shop_report_ocr.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.silver_schema}
+              volume: qx_ppmtx_shop_reports
+              reprocess: "{{job.parameters.reprocess}}"
+              job_run_id: "{{job.run_id}}"
+          environment_key: ocr_env
+      environments:
+        - environment_key: ocr_env
+          spec:
+            client: "4"

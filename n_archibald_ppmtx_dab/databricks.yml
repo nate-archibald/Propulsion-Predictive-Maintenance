@@ -20,6 +20,8 @@ include:
   - resources/silver/*.yml
   - resources/gold/*.yml
   - resources/semantic/*.yml
+  - resources/ops/*.yml
+  - resources/shop_reports/*.yml
 
 sync:
   include:
