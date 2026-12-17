@@ -191,6 +191,15 @@ VERIFIED_RESULTS = [
      "source": "RO 678016 shop report", "note": "Oil bypass switch: removed for due functional check, tested good."},
     {"sn": "APFP5161", "event_date": "2026-10-06", "event": "S", "verified": "2026-12-10",
      "source": "RO 689729 shop report", "note": "Oil bypass switch: could not duplicate failed check, tested good."},
+    # RO_NO_REPORT_ASSUMED_F (2026-12-16): RO exists but no shop record found -> exchanged unit, F.
+    {"sn": "UNLAD290", "event_date": "2026-02-01", "event": "F", "verified": "2026-12-16",
+     "source": "RO 674818, no shop record", "note": "Exciter: exchanged, no shop report found - treated as F."},
+    {"sn": "AUTD6235", "event_date": "2019-03-14", "event": "F", "verified": "2026-12-16",
+     "source": "RO 509906, no shop record", "note": "T2 sensor: exchanged, no shop report found - treated as F."},
+    {"sn": "AUTD5920", "event_date": "2019-06-29", "event": "F", "verified": "2026-12-16",
+     "source": "RO 518908, no shop record", "note": "T2 sensor: exchanged, no shop report found - treated as F."},
+    {"sn": "AUTD6215", "event_date": "2026-09-28", "event": "F", "verified": "2026-12-16",
+     "source": "RO 689198, no shop record", "note": "T2 sensor: exchanged, no shop report found - treated as F."},
 ]
 
 
@@ -473,6 +482,11 @@ DATA_DECISIONS = [
      "choice": "F in both bracket fits while TRAX shows the unit out for repair (in_repair_now)",
      "note": "No shop result can exist yet, so nothing to confirm by hand. Once TRAX receives the unit back it "
              "becomes a normal provisional F (bracketed, on the review list) until its report is read."},
+    {"id": "RO_NO_REPORT_ASSUMED_F", "applies_to": "all", "decided": "2026-12-16", "status": "DECIDED",
+     "options": "keep bracketed | S | F",
+     "choice": "removal with an RO but no shop record found = exchanged unit, F (entered in VERIFIED_RESULTS)",
+     "note": "An RO means the unit was sent out for repair and replaced by an exchange; with no report to "
+             "prove NFF it is treated as a failure. Precedent ABP0159E (2026-12-10)."},
     {"id": "FAILURE_WORDING_EXTENDED", "applies_to": "all", "decided": "2026-12-03", "status": "DECIDED",
      "options": "original list | + stuck / out of spec / out of tol / did not operate",
      "choice": "extended (_FAILURE_FINDING_RX, used by R08 and R12)",
